@@ -7,7 +7,8 @@
 
 ## Convenciones
 - Código (clases, variables, métodos) en inglés
-- Comentarios y mensajes de commit en español
+- Comentarios en español
+- Mensajes de commit en inglés
 - Paquetes en minúscula, sin guiones ni camelCase
 - Base package: com.juancordoba.complice_app
 
