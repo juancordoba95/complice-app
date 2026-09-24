@@ -27,4 +27,14 @@ public class GlobalExceptionHandler {
     public ResponseEntity<String> handleInviteExpired(InviteExpiredException ex) {
         return ResponseEntity.status(HttpStatus.GONE).body(ex.getMessage());
     }
+
+    @ExceptionHandler(InvalidPreferenceValueException.class)
+    public ResponseEntity<String> handleInvalidPreferenceValue(InvalidPreferenceValueException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(ex.getMessage());
+    }
+
+    @ExceptionHandler(CoupleNotFoundException.class)
+    public ResponseEntity<String> handleCoupleNotFound(CoupleNotFoundException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ex.getMessage());
+    }
 }
