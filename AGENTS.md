@@ -27,7 +27,9 @@
 - `Preference`: una fila por usuario+categoría, con upsert
 - `DateProposal`: se persiste, es entidad JPA real (no efímero)
 - Ubicación: Geolocation API del navegador, mandada como query params en cada request
-- Google Places API: si no hay resultados, fallback a categoría más amplia
+- Búsqueda de lugares: Geoapify Places API (no Google Places), con
+  categorías mapeadas (FOOD->catering.restaurant, OUTDOOR->leisure.park,
+  CULTURE->entertainment.museum)
 
 ## Alcance del MVP — no salirse de esto sin que Juan Diego lo pida
 Incluye: registro/login (JWT), crear pareja por invite code, cargar preferencias

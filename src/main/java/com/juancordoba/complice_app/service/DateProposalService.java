@@ -1,5 +1,8 @@
 package com.juancordoba.complice_app.service;
 
+import com.juancordoba.complice_app.dto.geoapify.GeoapifyFeature;
+import com.juancordoba.complice_app.dto.geoapify.GeoapifyProperties;
+import com.juancordoba.complice_app.dto.geoapify.GeoapifyResponse;
 import com.juancordoba.complice_app.entity.Couple;
 import com.juancordoba.complice_app.entity.DateProposal;
 import com.juancordoba.complice_app.entity.Preference;
@@ -8,7 +11,10 @@ import com.juancordoba.complice_app.exception.CoupleNotFoundException;
 import com.juancordoba.complice_app.repository.CoupleRepository;
 import com.juancordoba.complice_app.repository.DateProposalRepository;
 import com.juancordoba.complice_app.repository.PreferenceRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -24,13 +30,21 @@ public class DateProposalService {
     private final DateProposalRepository dateProposalRepository;
     private final CoupleRepository coupleRepository;
     private final PreferenceRepository preferenceRepository;
+    private final RestTemplate restTemplate;
+    private final ObjectMapper objectMapper;
+
+    @Value("${geoapify.api.key}")
+    private String apiKey;
 
     public DateProposalService(DateProposalRepository dateProposalRepository,
                                CoupleRepository coupleRepository,
-                               PreferenceRepository preferenceRepository) {
+                               PreferenceRepository preferenceRepository,
+                               ObjectMapper objectMapper) {
         this.dateProposalRepository = dateProposalRepository;
         this.coupleRepository = coupleRepository;
         this.preferenceRepository = preferenceRepository;
+        this.restTemplate = new RestTemplate();
+        this.objectMapper = objectMapper;
     }
 
     // Suma los values de FOOD, OUTDOOR y CULTURE y devuelve la categoría ganadora
@@ -74,9 +88,37 @@ public class DateProposalService {
         return BUDGET_HIGH;
     }
 
-    // Placeholder: se reemplazará por la llamada real a Google Places API
+    // Busca un lugar en Geoapify cerca de la ubicación y devuelve {nombre, dirección}
     private String[] searchPlaceholderPlace(PreferenceCategory category, String budget, double lat, double lng) {
-        return new String[]{"Lugar de prueba", "Dirección de prueba 123"};
+        try {
+            String geoapifyCategory = switch (category) {
+                case FOOD -> "catering.restaurant";
+                case OUTDOOR -> "leisure.park";
+                case CULTURE -> "entertainment.museum";
+                default -> "catering.restaurant";
+            };
+
+            String url = "https://api.geoapify.com/v2/places?categories=" + geoapifyCategory
+                    + "&filter=circle:" + lng + "," + lat + ",5000"
+                    + "&bias=proximity:" + lng + "," + lat
+                    + "&limit=1&apiKey=" + apiKey;
+
+            String json = restTemplate.getForObject(url, String.class);
+
+            GeoapifyResponse response = objectMapper.readValue(json, GeoapifyResponse.class);
+            List<GeoapifyFeature> features = response.getFeatures();
+            if (features == null || features.isEmpty()) {
+                return new String[]{"No se encontraron lugares", "Sin dirección"};
+            }
+
+            GeoapifyProperties properties = features.get(0).getProperties();
+            String name = properties != null && properties.getName() != null ? properties.getName() : "Lugar sin nombre";
+            String formatted = properties != null && properties.getFormatted() != null ? properties.getFormatted() : "Sin dirección";
+
+            return new String[]{name, formatted};
+        } catch (Exception ex) {
+            return new String[]{"Error al buscar lugares", "Sin dirección"};
+        }
     }
 
     private java.util.Optional<Preference> findByCategory(List<Preference> preferences, PreferenceCategory category) {
