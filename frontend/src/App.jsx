@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router'
 import AppLayout from './components/AppLayout.jsx'
+import Assistant from './pages/Assistant.jsx'
 import AuthLayout from './components/AuthLayout.jsx'
 import HomeRedirect from './components/HomeRedirect.jsx'
 import PrivateRoute from './components/PrivateRoute.jsx'
@@ -26,6 +27,7 @@ export default function App() {
           <Route path="/couple" element={<Couple />} />
           <Route path="/preferences" element={<Preferences />} />
           <Route path="/proposal" element={<Proposal />} />
+          <Route path="/assistant" element={<Assistant />} />
           <Route path="/history" element={<History />} />
         </Route>
       </Route>

@@ -4,7 +4,8 @@ import { api } from '../api/client.js'
 import Alert from '../components/Alert.jsx'
 import Button from '../components/Button.jsx'
 import ChipGroup from '../components/ChipGroup.jsx'
-import { CATEGORY_ICONS, CATEGORY_LABELS, formatDistance } from '../lib/format.js'
+import OptionCard from '../components/OptionCard.jsx'
+import { getPosition } from '../lib/geolocation.js'
 import { TASTES_BY_KEY, fitsBudget, tastesOf } from '../lib/tastes.js'
 
 const CATEGORY_OPTIONS = [
@@ -25,26 +26,6 @@ const MIN_RADIUS_KM = 1
 const MAX_RADIUS_KM = 50
 
 const BUDGET_HINTS = { MEDIUM: 'Disponible desde presupuesto intermedio', HIGH: 'Disponible con presupuesto sin límite' }
-
-const GEOLOCATION_ERRORS = {
-  1: 'Necesitamos permiso para usar tu ubicación. Habilitalo en el navegador y probá de nuevo.',
-  2: 'No pudimos obtener tu ubicación. Revisá que el GPS esté activado.',
-  3: 'La ubicación tardó demasiado. Probá de nuevo.',
-}
-
-function getPosition() {
-  return new Promise((resolve, reject) => {
-    if (!window.isSecureContext || !navigator.geolocation) {
-      reject(new Error('Tu navegador no permite usar la ubicación en esta página. Entrá por https://.'))
-      return
-    }
-    navigator.geolocation.getCurrentPosition(
-      (position) => resolve({ lat: position.coords.latitude, lng: position.coords.longitude }),
-      (err) => reject(new Error(GEOLOCATION_ERRORS[err.code] ?? GEOLOCATION_ERRORS[2])),
-      { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 },
-    )
-  })
-}
 
 export default function Proposal() {
   const [filters, setFilters] = useState({ category: 'SURPRISE', tastes: [], radiusKm: 5, budget: 'MEDIUM' })
@@ -270,40 +251,6 @@ export default function Proposal() {
         </Button>
       )}
     </section>
-  )
-}
-
-function OptionCard({ option, choosing, disabled, onChoose }) {
-  const taste = TASTES_BY_KEY[option.taste]
-  return (
-    <article className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-blush-200/70">
-      <div className="flex items-start gap-3">
-        <span
-          className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-blush-100 text-xl"
-          aria-hidden="true"
-        >
-          {taste?.icon ?? CATEGORY_ICONS[option.category]}
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-baseline justify-between gap-2">
-            <h3 className="font-semibold">{option.placeName}</h3>
-            {option.distanceMeters != null && (
-              <span className="shrink-0 rounded-full bg-coral-400/15 px-2 py-0.5 text-xs font-semibold text-coral-600">
-                {formatDistance(option.distanceMeters)}
-              </span>
-            )}
-          </div>
-          <p className="mt-0.5 text-sm text-cocoa-700">{option.placeAddress}</p>
-          <p className="mt-1 text-xs text-cocoa-700/60">
-            {CATEGORY_LABELS[option.category]}
-            {taste && ` · ${taste.label}`}
-          </p>
-        </div>
-      </div>
-      <Button className="mt-3 py-2.5" loading={choosing} disabled={disabled} onClick={onChoose}>
-        Elegir esta
-      </Button>
-    </article>
   )
 }
 

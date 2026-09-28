@@ -266,8 +266,27 @@ check_absent "Opciones sin el lugar ya elegido" "$PLACE_ID"
 
 run_step "GET /proposals/history (B)" 200 GET /proposals/history "$TOKEN_B" "" "$PLACE_ID"
 
+# Asistente: se valida la estructura, no el texto de la IA (sin GEMINI_API_KEY o sin cuota responde el respaldo)
+CHAT_BODY="{\"messages\":[{\"role\":\"user\",\"text\":\"Queremos comer pizza cerca, algo económico\"}],\"lat\":${LAT},\"lng\":${LNG}}"
+run_step "POST /assistant/chat (A)" 200 POST /assistant/chat "$TOKEN_A" "$CHAT_BODY" '"reply"'
+for field in '"options":' '"aiAvailable":' '"search":'; do
+    if grep -qF "$field" "$BODY_FILE"; then
+        PASSED=$((PASSED + 1))
+        printf '%-40s %s\n' "  -> tiene ${field%:}" "OK"
+    else
+        FAILED=$((FAILED + 1))
+        printf '%-40s %s\n' "  -> tiene ${field%:}" "FAIL"
+    fi
+done
+check_count_and_radius "  -> hasta 3 opciones" 50
+echo "    aiAvailable: $(grep -o '"aiAvailable":[a-z]*' "$BODY_FILE" | cut -d: -f2)"
+run_step "Chat sin mensajes -> 400" 400 POST /assistant/chat "$TOKEN_A" '{"messages":[]}'
+run_step "Chat role inválido -> 400" 400 POST /assistant/chat "$TOKEN_A" '{"messages":[{"role":"system","text":"hola"}]}'
+run_step "Chat JSON mal formado -> 400" 400 POST /assistant/chat "$TOKEN_A" '{"messages":'
+
 # Otra pareja (C + D) no puede borrar la propuesta de A + B
 register_and_login C "$EMAIL_C" TOKEN_C
+run_step "Chat sin pareja (C) -> 409" 409 POST /assistant/chat "$TOKEN_C" "$CHAT_BODY"
 register_and_login D "$EMAIL_D" TOKEN_D
 run_step "Invite C" 201 POST /couples/invite "$TOKEN_C" "" '"inviteCode"'
 INVITE_CODE_C="$(extract_field inviteCode)"

@@ -81,6 +81,11 @@ public class GlobalExceptionHandler {
                 .body("Valor inválido para el parámetro " + ex.getName() + ": " + ex.getValue());
     }
 
+    @ExceptionHandler(InvalidChatRequestException.class)
+    public ResponseEntity<String> handleInvalidChatRequest(InvalidChatRequestException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(ex.getMessage());
+    }
+
     @ExceptionHandler(ProposalNotOwnedException.class)
     public ResponseEntity<String> handleProposalNotOwned(ProposalNotOwnedException ex) {
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(ex.getMessage());

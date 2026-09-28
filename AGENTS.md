@@ -35,9 +35,19 @@
 Incluye: registro/login (JWT), crear pareja por invite code, cargar preferencias
 (categorías fijas), pedir propuesta de cita on-demand, historial de propuestas.
 
+También incluye interpretación de texto libre con IA, solo para el asistente de citas
+(`/assistant/chat`, Gemini): la IA propone filtros de búsqueda y los lugares salen de Geoapify.
+
 Fuera de alcance por ahora (no implementar aunque parezca "fácil" agregarlo):
 propuestas recurrentes, roles/RBAC, pagos reales, notificaciones,
-editar/eliminar propuestas, interpretación de texto libre con IA.
+editar/eliminar propuestas, interpretación de texto libre con IA fuera del asistente de citas.
+
+## Variables de entorno
+- `DB_PASSWORD`: contraseña de MySQL (usuario root, base complice_db)
+- `JWT_SECRET`: clave para firmar los JWT
+- `GEOAPIFY_API_KEY`: key de Geoapify Places API
+- `GEMINI_API_KEY`: key de la API de Gemini (plan gratuito). Opcional: sin ella el asistente
+  responde un mensaje de respaldo que sugiere la pantalla de pedir cita
 
 ## Cómo trabajar conmigo (Juan Diego)
 - Pedime tareas chicas y aisladas, una por vez — no generes varias entidades o servicios en un solo pedido

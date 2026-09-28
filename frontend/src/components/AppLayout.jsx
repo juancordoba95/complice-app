@@ -4,6 +4,7 @@ import { clearToken } from '../api/client.js'
 const NAV_ITEMS = [
   { to: '/preferences', label: 'Gustos', icon: '💛' },
   { to: '/proposal', label: 'Cita', icon: '✨' },
+  { to: '/assistant', label: 'Asistente', icon: '💬' },
   { to: '/history', label: 'Historial', icon: '📖' },
 ]
 
@@ -34,7 +35,7 @@ export default function AppLayout() {
       </main>
 
       <nav className="fixed inset-x-0 bottom-0 z-10 border-t border-blush-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
-        <ul className="mx-auto grid max-w-md grid-cols-3">
+        <ul className="mx-auto grid max-w-md grid-cols-4">
           {NAV_ITEMS.map((item) => (
             <li key={item.to}>
               <NavLink
