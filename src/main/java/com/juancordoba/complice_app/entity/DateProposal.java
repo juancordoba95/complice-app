@@ -18,6 +18,10 @@ public class DateProposal {
     @Column(nullable = false)
     private PreferenceCategory category;
 
+    // Id del lugar en Geoapify, para no repetir lugares; null en las propuestas creadas antes de guardarlo
+    @Column(length = 512)
+    private String placeId;
+
     @Column(nullable = false)
     private String placeName;
 
@@ -33,6 +37,9 @@ public class DateProposal {
 
     public Long getCoupleId() { return coupleId; }
     public void setCoupleId(Long coupleId) { this.coupleId = coupleId; }
+
+    public String getPlaceId() { return placeId; }
+    public void setPlaceId(String placeId) { this.placeId = placeId; }
 
     public PreferenceCategory getCategory() { return category; }
     public void setCategory(PreferenceCategory category) { this.category = category; }

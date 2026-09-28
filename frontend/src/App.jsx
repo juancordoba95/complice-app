@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router'
 import AppLayout from './components/AppLayout.jsx'
 import AuthLayout from './components/AuthLayout.jsx'
+import HomeRedirect from './components/HomeRedirect.jsx'
 import PrivateRoute from './components/PrivateRoute.jsx'
 import Couple from './pages/Couple.jsx'
 import History from './pages/History.jsx'
@@ -20,6 +21,7 @@ export default function App() {
 
       {/* Rutas privadas: requieren token */}
       <Route element={<PrivateRoute />}>
+        <Route path="/" element={<HomeRedirect />} />
         <Route element={<AppLayout />}>
           <Route path="/couple" element={<Couple />} />
           <Route path="/preferences" element={<Preferences />} />
@@ -28,7 +30,7 @@ export default function App() {
         </Route>
       </Route>
 
-      <Route path="*" element={<Navigate to="/proposal" replace />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )
 }

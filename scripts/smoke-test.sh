@@ -8,6 +8,10 @@ TIMESTAMP="$(date +%s)"
 PASSWORD="secret123"
 EMAIL_A="smoke-a-${TIMESTAMP}@test.com"
 EMAIL_B="smoke-b-${TIMESTAMP}@test.com"
+EMAIL_C="smoke-c-${TIMESTAMP}@test.com"
+EMAIL_D="smoke-d-${TIMESTAMP}@test.com"
+LAT="-34.6037"
+LNG="-58.3816"
 
 BODY_FILE="$(mktemp)"
 trap 'rm -f "$BODY_FILE"' EXIT
@@ -51,9 +55,37 @@ run_step() {
     fi
 }
 
-# Extrae el valor string de un campo JSON de la última respuesta (sin jq)
+# Extrae el valor string de un campo JSON de la última respuesta (sin jq).
+# Si la respuesta es un array, devuelve el del último elemento.
 extract_field() {
     sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" "$BODY_FILE"
+}
+
+# Igual que extract_field pero para campos numéricos
+extract_number() {
+    sed -n "s/.*\"$1\":\([0-9]*\).*/\1/p" "$BODY_FILE"
+}
+
+# Verifica que un texto NO aparezca en la última respuesta
+check_absent() {
+    local name="$1" text="$2"
+    if grep -qF "$text" "$BODY_FILE"; then
+        FAILED=$((FAILED + 1))
+        printf '%-40s %s\n' "$name" "FAIL (aparece ${text} en la respuesta)"
+    else
+        PASSED=$((PASSED + 1))
+        printf '%-40s %s\n' "$name" "OK"
+    fi
+}
+
+# Registra, loguea y deja el token en la variable cuyo nombre se pasa como tercer parámetro
+register_and_login() {
+    local label="$1" email="$2" token_var="$3"
+    run_step "Register ${label}" 201 POST /users/register "" \
+        "{\"name\":\"Smoke ${label}\",\"email\":\"${email}\",\"password\":\"${PASSWORD}\"}"
+    run_step "Login ${label}" 200 POST /users/login "" \
+        "{\"email\":\"${email}\",\"password\":\"${PASSWORD}\"}" '"token"'
+    printf -v "$token_var" '%s' "$(extract_field token)"
 }
 
 echo "Smoke test contra ${BASE_URL}"
@@ -92,6 +124,8 @@ run_step "Join B" 200 POST /couples/join "$TOKEN_B" "{\"inviteCode\":\"${INVITE_
 run_step "GET /users/me A (pareja activa)" 200 GET /users/me "$TOKEN_A" "" '"partnerName":"Smoke B"'
 run_step "GET /users/me B (pareja activa)" 200 GET /users/me "$TOKEN_B" "" '"partnerName":"Smoke A"'
 
+run_step "Opciones sin preferencias -> 409" 409 GET "/proposals/options?lat=${LAT}&lng=${LNG}" "$TOKEN_A" ""
+
 # FOOD/OUTDOOR/CULTURE llevan un entero; BUDGET lleva LOW, MEDIUM o HIGH
 for user in A B; do
     if [ "$user" = "A" ]; then
@@ -105,10 +139,46 @@ for user in A B; do
     run_step "Preferencia BUDGET ${user}" 200 POST /preferences "$token" "{\"category\":\"BUDGET\",\"value\":\"${budget}\"}"
 done
 
-run_step "POST /proposals (A)" 201 POST "/proposals?lat=-34.6037&lng=-58.3816" "$TOKEN_A" "" '"placeName"'
-echo "    lugar propuesto: $(extract_field placeName) - $(extract_field placeAddress)"
+# Opciones: no se guardan; se elige una (la última del array) y recién ahí se persiste
+run_step "GET /proposals/options (A)" 200 GET "/proposals/options?lat=${LAT}&lng=${LNG}" "$TOKEN_A" "" '"placeId"'
+PLACE_ID="$(extract_field placeId)"
+PLACE_NAME="$(extract_field placeName)"
+PLACE_ADDRESS="$(extract_field placeAddress)"
+PLACE_CATEGORY="$(extract_field category)"
+echo "    opción elegida: ${PLACE_NAME} - ${PLACE_ADDRESS}"
 
-run_step "GET /proposals/history (B)" 200 GET /proposals/history "$TOKEN_B" "" '"placeName"'
+if [ -z "$PLACE_ID" ]; then
+    echo
+    echo "Geoapify no devolvió opciones, se corta el test."
+    exit 1
+fi
+
+SELECTED_BODY="{\"placeId\":\"${PLACE_ID}\",\"placeName\":\"${PLACE_NAME}\",\"placeAddress\":\"${PLACE_ADDRESS}\",\"category\":\"${PLACE_CATEGORY}\"}"
+
+run_step "POST /proposals sin placeId -> 400" 400 POST /proposals "$TOKEN_A" \
+    "{\"placeName\":\"${PLACE_NAME}\",\"placeAddress\":\"${PLACE_ADDRESS}\",\"category\":\"${PLACE_CATEGORY}\"}"
+run_step "POST /proposals (A elige)" 201 POST /proposals "$TOKEN_A" "$SELECTED_BODY" '"placeId"'
+PROPOSAL_ID="$(extract_number id)"
+run_step "POST /proposals repetido -> 409" 409 POST /proposals "$TOKEN_B" "$SELECTED_BODY"
+
+run_step "GET /proposals/options (A, otra vez)" 200 GET "/proposals/options?lat=${LAT}&lng=${LNG}" "$TOKEN_A" ""
+check_absent "Opciones sin el lugar ya elegido" "$PLACE_ID"
+
+run_step "GET /proposals/history (B)" 200 GET /proposals/history "$TOKEN_B" "" "$PLACE_ID"
+
+# Otra pareja (C + D) no puede borrar la propuesta de A + B
+register_and_login C "$EMAIL_C" TOKEN_C
+register_and_login D "$EMAIL_D" TOKEN_D
+run_step "Invite C" 201 POST /couples/invite "$TOKEN_C" "" '"inviteCode"'
+INVITE_CODE_C="$(extract_field inviteCode)"
+run_step "Join D" 200 POST /couples/join "$TOKEN_D" "{\"inviteCode\":\"${INVITE_CODE_C}\"}"
+
+run_step "DELETE propuesta ajena (C) -> 403" 403 DELETE "/proposals/${PROPOSAL_ID}" "$TOKEN_C" ""
+run_step "DELETE inexistente (A) -> 404" 404 DELETE /proposals/999999999 "$TOKEN_A" ""
+run_step "DELETE /proposals/{id} (B)" 204 DELETE "/proposals/${PROPOSAL_ID}" "$TOKEN_B" ""
+
+run_step "GET /proposals/history (A)" 200 GET /proposals/history "$TOKEN_A" ""
+check_absent "Historial sin la propuesta borrada" "$PLACE_ID"
 
 echo
 echo "Resultado: ${PASSED} OK, ${FAILED} FAIL"

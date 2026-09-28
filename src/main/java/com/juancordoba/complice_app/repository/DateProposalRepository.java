@@ -8,4 +8,6 @@ import java.util.List;
 public interface DateProposalRepository extends JpaRepository<DateProposal, Long> {
 
     List<DateProposal> findByCoupleIdOrderByCreatedAtDesc(Long coupleId);
+
+    boolean existsByCoupleIdAndPlaceId(Long coupleId, String placeId);
 }

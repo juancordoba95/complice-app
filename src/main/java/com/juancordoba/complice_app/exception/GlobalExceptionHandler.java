@@ -52,4 +52,29 @@ public class GlobalExceptionHandler {
     public ResponseEntity<String> handleSelfInvite(SelfInviteException ex) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(ex.getMessage());
     }
+
+    @ExceptionHandler(PlacesSearchException.class)
+    public ResponseEntity<String> handlePlacesSearch(PlacesSearchException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(ex.getMessage());
+    }
+
+    @ExceptionHandler(InvalidProposalException.class)
+    public ResponseEntity<String> handleInvalidProposal(InvalidProposalException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(ex.getMessage());
+    }
+
+    @ExceptionHandler(ProposalAlreadyExistsException.class)
+    public ResponseEntity<String> handleProposalAlreadyExists(ProposalAlreadyExistsException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(ex.getMessage());
+    }
+
+    @ExceptionHandler(ProposalNotFoundException.class)
+    public ResponseEntity<String> handleProposalNotFound(ProposalNotFoundException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ex.getMessage());
+    }
+
+    @ExceptionHandler(ProposalNotOwnedException.class)
+    public ResponseEntity<String> handleProposalNotOwned(ProposalNotOwnedException ex) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(ex.getMessage());
+    }
 }
