@@ -2,14 +2,12 @@ export const CATEGORY_LABELS = {
   FOOD: 'Comida',
   OUTDOOR: 'Aire libre',
   CULTURE: 'Cultura',
-  BUDGET: 'Presupuesto',
 }
 
 export const CATEGORY_ICONS = {
   FOOD: '🍝',
   OUTDOOR: '🌳',
   CULTURE: '🎭',
-  BUDGET: '💸',
 }
 
 // El backend manda LocalDateTime sin zona horaria (hora del servidor); se interpreta como hora local

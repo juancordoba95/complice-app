@@ -1,7 +1,7 @@
 package com.juancordoba.complice_app.controller;
 
 import com.juancordoba.complice_app.dto.PreferenceRequest;
-import com.juancordoba.complice_app.entity.Preference;
+import com.juancordoba.complice_app.dto.PreferenceResponse;
 import com.juancordoba.complice_app.service.PreferenceService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -24,14 +24,14 @@ public class PreferenceController {
     }
 
     @PostMapping
-    public ResponseEntity<Preference> savePreference(@AuthenticationPrincipal Long userId, @RequestBody PreferenceRequest request) {
-        Preference preference = preferenceService.savePreference(userId, request.getCategory(), request.getValue());
+    public ResponseEntity<PreferenceResponse> savePreference(@AuthenticationPrincipal Long userId, @RequestBody PreferenceRequest request) {
+        PreferenceResponse preference = preferenceService.savePreference(userId, request.getCategory(), request.getTastes());
         return ResponseEntity.ok(preference);
     }
 
     @GetMapping
-    public ResponseEntity<List<Preference>> getPreferences(@AuthenticationPrincipal Long userId) {
-        List<Preference> preferences = preferenceService.getPreferences(userId);
+    public ResponseEntity<List<PreferenceResponse>> getPreferences(@AuthenticationPrincipal Long userId) {
+        List<PreferenceResponse> preferences = preferenceService.getPreferences(userId);
         return ResponseEntity.ok(preferences);
     }
 }

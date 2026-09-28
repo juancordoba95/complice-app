@@ -1,15 +1,17 @@
 package com.juancordoba.complice_app.dto;
 
-import com.juancordoba.complice_app.entity.PreferenceCategory;
+import java.util.List;
 
+// Gustos de una categoría (ej: FOOD -> [CAFE, PIZZA]); lista vacía = sin gustos en esa categoría
 public class PreferenceRequest {
 
-    private PreferenceCategory category;
-    private String value;
+    // category y tastes van como texto para poder responder un 400 claro si algún valor no existe
+    private String category;
+    private List<String> tastes;
 
-    public PreferenceCategory getCategory() { return category; }
-    public void setCategory(PreferenceCategory category) { this.category = category; }
+    public String getCategory() { return category; }
+    public void setCategory(String category) { this.category = category; }
 
-    public String getValue() { return value; }
-    public void setValue(String value) { this.value = value; }
+    public List<String> getTastes() { return tastes; }
+    public void setTastes(List<String> tastes) { this.tastes = tastes; }
 }

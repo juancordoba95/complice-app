@@ -1,6 +1,5 @@
 package com.juancordoba.complice_app.controller;
 
-import com.juancordoba.complice_app.dto.DistanceRange;
 import com.juancordoba.complice_app.dto.OptionCategory;
 import com.juancordoba.complice_app.dto.PlaceOption;
 import com.juancordoba.complice_app.dto.SelectProposalRequest;
@@ -30,17 +29,18 @@ public class DateProposalController {
         this.dateProposalService = dateProposalService;
     }
 
-    // Filtros: category (FOOD/OUTDOOR/CULTURE/SURPRISE), distance (NEAR/CITY/GETAWAY), budget (LOW/MEDIUM/HIGH,
-    // opcional: si falta se usa el de las preferencias). exclude: placeIds ya mostrados, separados por coma.
+    // Filtros: category (FOOD/OUTDOOR/CULTURE/SURPRISE), tastes (opcional, para afinar la categoría, ej: CAFE,PIZZA),
+    // radiusKm (1 a 50), budget (LOW/MEDIUM/HIGH). exclude: placeIds ya mostrados, separados por coma.
     @GetMapping("/options")
     public ResponseEntity<List<PlaceOption>> getOptions(@AuthenticationPrincipal Long userId,
                                                         @RequestParam double lat,
                                                         @RequestParam double lng,
                                                         @RequestParam(defaultValue = "SURPRISE") OptionCategory category,
-                                                        @RequestParam(defaultValue = "CITY") DistanceRange distance,
-                                                        @RequestParam(required = false) String budget,
+                                                        @RequestParam(required = false) List<String> tastes,
+                                                        @RequestParam(defaultValue = "5") int radiusKm,
+                                                        @RequestParam(defaultValue = "MEDIUM") String budget,
                                                         @RequestParam(required = false) List<String> exclude) {
-        return ResponseEntity.ok(dateProposalService.getOptions(userId, lat, lng, category, distance, budget, exclude));
+        return ResponseEntity.ok(dateProposalService.getOptions(userId, lat, lng, category, tastes, radiusKm, budget, exclude));
     }
 
     @PostMapping

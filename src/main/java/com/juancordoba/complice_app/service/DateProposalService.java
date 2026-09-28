@@ -1,6 +1,5 @@
 package com.juancordoba.complice_app.service;
 
-import com.juancordoba.complice_app.dto.DistanceRange;
 import com.juancordoba.complice_app.dto.OptionCategory;
 import com.juancordoba.complice_app.dto.PlaceOption;
 import com.juancordoba.complice_app.dto.SelectProposalRequest;
@@ -9,8 +8,8 @@ import com.juancordoba.complice_app.dto.geoapify.GeoapifyProperties;
 import com.juancordoba.complice_app.dto.geoapify.GeoapifyResponse;
 import com.juancordoba.complice_app.entity.Couple;
 import com.juancordoba.complice_app.entity.DateProposal;
-import com.juancordoba.complice_app.entity.Preference;
 import com.juancordoba.complice_app.entity.PreferenceCategory;
+import com.juancordoba.complice_app.entity.Taste;
 import com.juancordoba.complice_app.exception.InvalidProposalException;
 import com.juancordoba.complice_app.exception.MissingPreferencesException;
 import com.juancordoba.complice_app.exception.PlacesSearchException;
@@ -18,7 +17,6 @@ import com.juancordoba.complice_app.exception.ProposalAlreadyExistsException;
 import com.juancordoba.complice_app.exception.ProposalNotFoundException;
 import com.juancordoba.complice_app.exception.ProposalNotOwnedException;
 import com.juancordoba.complice_app.repository.DateProposalRepository;
-import com.juancordoba.complice_app.repository.PreferenceRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
@@ -29,29 +27,30 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
 @Service
 public class DateProposalService {
 
-    private static final String DEFAULT_BUDGET = "MEDIUM";
-    private static final String BUDGET_LOW = "LOW";
-    private static final String BUDGET_MEDIUM = "MEDIUM";
-    private static final String BUDGET_HIGH = "HIGH";
-
     // Cantidad de opciones por pedido: NEAR_OPTIONS del grupo cercano y el resto del lejano
-    private static final int OPTIONS_COUNT = 5;
-    private static final int NEAR_OPTIONS = 3;
+    private static final int OPTIONS_COUNT = 3;
+    private static final int NEAR_OPTIONS = 2;
+
+    public static final int MIN_RADIUS_KM = 1;
+    public static final int MAX_RADIUS_KM = 50;
+    // Hasta este radio se ordena por cercanía; más allá no, para que no vengan solo lugares del centro
+    private static final int PROXIMITY_BIAS_MAX_KM = 10;
     private static final int SEARCH_LIMIT = 60;
-    // La escapada trae más resultados porque se descartan los que quedan a menos de 10 km
-    private static final int GETAWAY_SEARCH_LIMIT = 100;
+    private static final int WIDE_SEARCH_LIMIT = 100;
     private static final double EARTH_RADIUS_METERS = 6_371_000;
 
     private final DateProposalRepository dateProposalRepository;
     private final CoupleService coupleService;
-    private final PreferenceRepository preferenceRepository;
+    private final PreferenceService preferenceService;
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;
 
@@ -60,96 +59,88 @@ public class DateProposalService {
 
     public DateProposalService(DateProposalRepository dateProposalRepository,
                                CoupleService coupleService,
-                               PreferenceRepository preferenceRepository,
+                               PreferenceService preferenceService,
                                ObjectMapper objectMapper) {
         this.dateProposalRepository = dateProposalRepository;
         this.coupleService = coupleService;
-        this.preferenceRepository = preferenceRepository;
+        this.preferenceService = preferenceService;
         this.restTemplate = new RestTemplate();
         this.objectMapper = objectMapper;
     }
 
-    // Suma los values de FOOD, OUTDOOR y CULTURE y devuelve la categoría ganadora
-    private PreferenceCategory determineWinningCategory(List<Preference> prefs1, List<Preference> prefs2) {
-        int bestTotal = -1;
-        PreferenceCategory winner = PreferenceCategory.FOOD;
+    // Gustos a buscar cuando se elige una categoría: los afinados por el usuario o, si no eligió, todos los de la categoría
+    private Set<Taste> tastesForCategory(PreferenceCategory category, Collection<String> tasteNames) {
+        Set<Taste> tastes = EnumSet.noneOf(Taste.class);
+        if (tasteNames == null || tasteNames.isEmpty()) {
+            for (Taste taste : Taste.values()) {
+                if (taste.getCategory() == category) {
+                    tastes.add(taste);
+                }
+            }
+            return tastes;
+        }
 
-        for (PreferenceCategory category : List.of(PreferenceCategory.FOOD, PreferenceCategory.OUTDOOR, PreferenceCategory.CULTURE)) {
-            int total = preferenceValue(prefs1, category) + preferenceValue(prefs2, category);
-            if (total > bestTotal) {
-                bestTotal = total;
-                winner = category;
+        for (String name : tasteNames) {
+            Taste taste = Taste.fromName(name);
+            if (taste == null) {
+                throw new InvalidProposalException("El gusto " + name + " no existe");
+            }
+            if (taste.getCategory() != category) {
+                throw new InvalidProposalException("El gusto " + name + " no pertenece a la categoría " + category);
+            }
+            tastes.add(taste);
+        }
+        return tastes;
+    }
+
+    // Sorpréndanos: gustos en común de la pareja; si no hay (o no entran en el presupuesto), los de cualquiera de los dos
+    private Set<Taste> tastesForSurprise(Couple couple, String budget) {
+        Set<Taste> tastes1 = preferenceService.getTastes(couple.getUser1Id());
+        Set<Taste> tastes2 = preferenceService.getTastes(couple.getUser2Id());
+
+        Set<Taste> union = EnumSet.noneOf(Taste.class);
+        union.addAll(tastes1);
+        union.addAll(tastes2);
+        if (union.isEmpty()) {
+            throw new MissingPreferencesException("Ninguno de los dos cargó sus gustos todavía");
+        }
+
+        Set<Taste> common = EnumSet.noneOf(Taste.class);
+        common.addAll(tastes1);
+        common.retainAll(tastes2);
+
+        Set<Taste> commonInBudget = filterByBudget(common, budget);
+        return commonInBudget.isEmpty() ? filterByBudget(union, budget) : commonInBudget;
+    }
+
+    private Set<Taste> filterByBudget(Set<Taste> tastes, String budget) {
+        Set<Taste> filtered = EnumSet.noneOf(Taste.class);
+        for (Taste taste : tastes) {
+            if (taste.fitsBudget(budget)) {
+                filtered.add(taste);
             }
         }
-
-        return winner;
+        return filtered;
     }
 
-    // Devuelve el value de la categoría en la lista, o 0 si no existe
-    private int preferenceValue(List<Preference> preferences, PreferenceCategory category) {
-        return findByCategory(preferences, category)
-                .map(p -> Integer.parseInt(p.getValue()))
-                .orElse(0);
-    }
-
-    // Calcula el presupuesto más restrictivo entre ambos usuarios
-    private String determineBudget(List<Preference> prefs1, List<Preference> prefs2) {
-        String budget1 = findByCategory(prefs1, PreferenceCategory.BUDGET)
-                .map(Preference::getValue)
-                .orElse(DEFAULT_BUDGET);
-        String budget2 = findByCategory(prefs2, PreferenceCategory.BUDGET)
-                .map(Preference::getValue)
-                .orElse(DEFAULT_BUDGET);
-
-        if (BUDGET_LOW.equals(budget1) || BUDGET_LOW.equals(budget2)) {
-            return BUDGET_LOW;
+    // Busca lugares de los gustos en Geoapify dentro del radio
+    private List<PlaceOption> searchPlaces(Set<Taste> tastes, String budget, int radiusKm, double lat, double lng) {
+        Set<String> geoapifyCategories = new LinkedHashSet<>();
+        for (Taste taste : tastes) {
+            geoapifyCategories.addAll(taste.getGeoapifyCategories());
         }
-        if (BUDGET_MEDIUM.equals(budget1) || BUDGET_MEDIUM.equals(budget2)) {
-            return BUDGET_MEDIUM;
-        }
-        return BUDGET_HIGH;
-    }
 
-    // Geoapify no tiene datos de precio: el presupuesto se aproxima por tipo de lugar.
-    // Cada nivel incluye los lugares del nivel anterior.
-    private String geoapifyCategories(PreferenceCategory category, String budget) {
-        return switch (category) {
-            case FOOD -> switch (budget) {
-                case BUDGET_LOW -> "catering.cafe,catering.fast_food,catering.ice_cream,catering.food_court";
-                case BUDGET_MEDIUM -> "catering.cafe,catering.fast_food,catering.ice_cream,catering.food_court,"
-                        + "catering.restaurant,catering.pub";
-                default -> "catering";
-            };
-            case OUTDOOR -> switch (budget) {
-                case BUDGET_LOW -> "leisure.park,leisure.picnic,tourism.attraction.viewpoint";
-                case BUDGET_MEDIUM -> "leisure.park,leisure.picnic,tourism.attraction.viewpoint,beach";
-                default -> "leisure.park,leisure.picnic,tourism.attraction.viewpoint,beach,"
-                        + "entertainment.zoo,entertainment.theme_park";
-            };
-            default -> switch (budget) {
-                case BUDGET_LOW -> "entertainment.museum,entertainment.culture.gallery";
-                case BUDGET_MEDIUM -> "entertainment.museum,entertainment.culture.gallery,"
-                        + "entertainment.cinema,entertainment.culture.arts_centre";
-                default -> "entertainment.museum,entertainment.culture.gallery,entertainment.cinema,"
-                        + "entertainment.culture.arts_centre,entertainment.culture.theatre,"
-                        + "entertainment.aquarium,entertainment.planetarium";
-            };
-        };
-    }
-
-    // Busca lugares en Geoapify dentro de la franja de distancia, ordenados por cercanía
-    private List<PlaceOption> searchPlaces(PreferenceCategory category, String budget, DistanceRange range,
-                                           double lat, double lng) {
-        String url = "https://api.geoapify.com/v2/places?categories=" + geoapifyCategories(category, budget)
-                + "&filter=circle:" + lng + "," + lat + "," + range.getMaxMeters()
-                + "&limit=" + (range == DistanceRange.GETAWAY ? GETAWAY_SEARCH_LIMIT : SEARCH_LIMIT)
+        int radiusMeters = radiusKm * 1000;
+        boolean proximityBias = radiusKm <= PROXIMITY_BIAS_MAX_KM;
+        String url = "https://api.geoapify.com/v2/places?categories=" + String.join(",", geoapifyCategories)
+                + "&filter=circle:" + lng + "," + lat + "," + radiusMeters
+                + "&limit=" + (proximityBias ? SEARCH_LIMIT : WIDE_SEARCH_LIMIT)
                 + "&apiKey=" + apiKey;
-        // En la escapada no se ordena por cercanía: si no, los primeros resultados serían todos del centro
-        if (range != DistanceRange.GETAWAY) {
+        if (proximityBias) {
             url += "&bias=proximity:" + lng + "," + lat;
         }
         // Económico: se descartan los lugares marcados con entrada paga (los que no tienen dato quedan)
-        if (BUDGET_LOW.equals(budget) && category != PreferenceCategory.FOOD) {
+        if ("LOW".equals(budget)) {
             url += "&conditions=no_fee";
         }
 
@@ -173,17 +164,39 @@ public class DateProposalService {
             if (properties == null || isBlank(properties.getName()) || isBlank(properties.getPlaceId())) {
                 continue;
             }
+            Taste taste = matchTaste(tastes, properties.getCategories());
+            if (taste == null) {
+                continue;
+            }
             Integer distance = distanceMeters(lat, lng, properties);
-            if (distance != null && (distance < range.getMinMeters() || distance > range.getMaxMeters())) {
+            if (distance != null && distance > radiusMeters) {
                 continue;
             }
             String address = isBlank(properties.getFormatted()) ? "Sin dirección" : properties.getFormatted();
-            places.add(new PlaceOption(properties.getPlaceId(), properties.getName(), address,
-                    category, distance));
+            places.add(new PlaceOption(properties.getPlaceId(), properties.getName(), address, taste, distance));
         }
 
         places.sort(Comparator.comparing(PlaceOption::getDistanceMeters, Comparator.nullsLast(Comparator.naturalOrder())));
         return places;
+    }
+
+    // Gusto que corresponde al lugar: el de la categoría de Geoapify más específica (ej: una heladería
+    // está en catering.cafe y en catering.cafe.ice_cream, gana ICE_CREAM sobre CAFE)
+    private Taste matchTaste(Set<Taste> tastes, List<String> placeCategories) {
+        if (placeCategories == null) {
+            return null;
+        }
+        Taste best = null;
+        int bestLength = -1;
+        for (Taste taste : tastes) {
+            for (String key : taste.getGeoapifyCategories()) {
+                if (placeCategories.contains(key) && key.length() > bestLength) {
+                    best = taste;
+                    bestLength = key.length();
+                }
+            }
+        }
+        return best;
     }
 
     // Mezcla lugares cerca y lejos: el tercio más cercano es "cerca", el resto "lejos"; se eligen al azar
@@ -223,47 +236,31 @@ public class DateProposalService {
         }
     }
 
-    private java.util.Optional<Preference> findByCategory(List<Preference> preferences, PreferenceCategory category) {
-        return preferences.stream()
-                .filter(p -> p.getCategory() == category)
-                .findFirst();
-    }
-
     private boolean isBlank(String value) {
         return value == null || value.isBlank();
     }
 
-    // Opciones de lugares para la pareja según los filtros del momento; no se guardan hasta que eligen una.
-    // budget null = el más restrictivo de las preferencias guardadas de la pareja.
+    // Opciones de lugares según los filtros elegidos en el momento; no se guardan hasta que la pareja elige una
     public List<PlaceOption> getOptions(Long userId, double lat, double lng, OptionCategory optionCategory,
-                                        DistanceRange range, String budget, Collection<String> excludedPlaceIds) {
+                                        Collection<String> tasteNames, int radiusKm, String budget,
+                                        Collection<String> excludedPlaceIds) {
         Couple couple = coupleService.getActiveCouple(userId);
 
-        if (budget != null && !BUDGET_LOW.equals(budget) && !BUDGET_MEDIUM.equals(budget) && !BUDGET_HIGH.equals(budget)) {
+        if (!Taste.isValidBudget(budget)) {
             throw new InvalidProposalException("El presupuesto debe ser LOW, MEDIUM o HIGH");
         }
+        if (radiusKm < MIN_RADIUS_KM || radiusKm > MAX_RADIUS_KM) {
+            throw new InvalidProposalException("La distancia debe estar entre " + MIN_RADIUS_KM + " y " + MAX_RADIUS_KM + " km");
+        }
 
-        PreferenceCategory category = switch (optionCategory) {
-            case FOOD -> PreferenceCategory.FOOD;
-            case OUTDOOR -> PreferenceCategory.OUTDOOR;
-            case CULTURE -> PreferenceCategory.CULTURE;
-            case SURPRISE -> null;
+        Set<Taste> tastes = switch (optionCategory) {
+            case FOOD -> filterByBudget(tastesForCategory(PreferenceCategory.FOOD, tasteNames), budget);
+            case OUTDOOR -> filterByBudget(tastesForCategory(PreferenceCategory.OUTDOOR, tasteNames), budget);
+            case CULTURE -> filterByBudget(tastesForCategory(PreferenceCategory.CULTURE, tasteNames), budget);
+            case SURPRISE -> tastesForSurprise(couple, budget);
         };
-
-        // Las preferencias solo hacen falta para "sorpréndanos" o para tomar el presupuesto por defecto
-        if (category == null || budget == null) {
-            List<Preference> prefs1 = preferenceRepository.findByUserId(couple.getUser1Id());
-            List<Preference> prefs2 = preferenceRepository.findByUserId(couple.getUser2Id());
-
-            if (prefs1.isEmpty() || prefs2.isEmpty()) {
-                throw new MissingPreferencesException("Los dos integrantes de la pareja tienen que cargar sus preferencias");
-            }
-            if (category == null) {
-                category = determineWinningCategory(prefs1, prefs2);
-            }
-            if (budget == null) {
-                budget = determineBudget(prefs1, prefs2);
-            }
+        if (tastes.isEmpty()) {
+            throw new InvalidProposalException("Con ese presupuesto no hay planes de lo que eligieron. Probá subir el presupuesto.");
         }
 
         // Se excluyen los lugares ya mostrados y los que ya están en el historial
@@ -280,7 +277,7 @@ public class DateProposalService {
             historyKeys.add(past.getPlaceName() + "|" + past.getPlaceAddress());
         }
 
-        List<PlaceOption> candidates = searchPlaces(category, budget, range, lat, lng).stream()
+        List<PlaceOption> candidates = searchPlaces(tastes, budget, radiusKm, lat, lng).stream()
                 .filter(place -> !excluded.contains(place.getPlaceId()))
                 .filter(place -> !historyKeys.contains(place.getPlaceName() + "|" + place.getPlaceAddress()))
                 .toList();

@@ -28,7 +28,9 @@ public class SecurityConfig {
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> authorize
-                        .requestMatchers("/users/register", "/users/login").permitAll()
+                        // /error es público para que los errores que maneja Spring (ej: JSON mal formado)
+                        // lleguen con su status real y no como 401
+                        .requestMatchers("/users/register", "/users/login", "/error").permitAll()
                         .anyRequest().authenticated())
                 // Sin token (o con token inválido) responde 401 en vez del 403 por defecto
                 .exceptionHandling(exceptions -> exceptions

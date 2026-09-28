@@ -3,6 +3,8 @@ package com.juancordoba.complice_app.dto.geoapify;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+import java.util.List;
+
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class GeoapifyProperties {
 
@@ -17,6 +19,12 @@ public class GeoapifyProperties {
 
     private Double lat;
     private Double lon;
+
+    // Todas las categorías de Geoapify del lugar (ej: catering, catering.cafe, catering.cafe.ice_cream)
+    private List<String> categories;
+
+    public List<String> getCategories() { return categories; }
+    public void setCategories(List<String> categories) { this.categories = categories; }
 
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }

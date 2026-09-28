@@ -1,22 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { api } from '../api/client.js'
 import Alert from '../components/Alert.jsx'
 import Button from '../components/Button.jsx'
 import ChipGroup from '../components/ChipGroup.jsx'
 import { CATEGORY_ICONS, CATEGORY_LABELS, formatDistance } from '../lib/format.js'
+import { TASTES_BY_KEY, fitsBudget, tastesOf } from '../lib/tastes.js'
 
 const CATEGORY_OPTIONS = [
-  { value: 'FOOD', label: 'Comida', icon: '🍝' },
-  { value: 'OUTDOOR', label: 'Aire libre', icon: '🌳' },
+  { value: 'FOOD', label: 'Comida', icon: '🍽️' },
+  { value: 'OUTDOOR', label: 'Aire libre', icon: '🌿' },
   { value: 'CULTURE', label: 'Cultura', icon: '🎭' },
   { value: 'SURPRISE', label: 'Sorpréndanos', icon: '🎲' },
-]
-
-const DISTANCE_OPTIONS = [
-  { value: 'NEAR', label: 'Cerca (2 km)' },
-  { value: 'CITY', label: 'En la ciudad (10 km)' },
-  { value: 'GETAWAY', label: 'Escapada (10–60 km)' },
 ]
 
 const BUDGET_OPTIONS = [
@@ -24,6 +19,12 @@ const BUDGET_OPTIONS = [
   { value: 'MEDIUM', label: 'Intermedio' },
   { value: 'HIGH', label: 'Sin límite' },
 ]
+
+// Tienen que coincidir con MIN_RADIUS_KM / MAX_RADIUS_KM del backend
+const MIN_RADIUS_KM = 1
+const MAX_RADIUS_KM = 50
+
+const BUDGET_HINTS = { MEDIUM: 'Disponible desde presupuesto intermedio', HIGH: 'Disponible con presupuesto sin límite' }
 
 const GEOLOCATION_ERRORS = {
   1: 'Necesitamos permiso para usar tu ubicación. Habilitalo en el navegador y probá de nuevo.',
@@ -46,56 +47,85 @@ function getPosition() {
 }
 
 export default function Proposal() {
-  const [coords, setCoords] = useState(null)
+  const [filters, setFilters] = useState({ category: 'SURPRISE', tastes: [], radiusKm: 5, budget: 'MEDIUM' })
+  // Valor que muestra la barra mientras se arrastra; recién al soltarla pasa a filters y se busca
+  const [sliderKm, setSliderKm] = useState(5)
   const [options, setOptions] = useState(null)
-  // placeIds ya mostrados en esta sesión, para que "Ver otras opciones" traiga lugares nuevos
+  // placeIds ya mostrados con estos filtros, para que "Ver otras opciones" traiga lugares nuevos
   const [seenIds, setSeenIds] = useState([])
   const [chosen, setChosen] = useState(null)
   const [loading, setLoading] = useState(false)
   const [choosingId, setChoosingId] = useState(null)
   const [error, setError] = useState(null)
-  const [filters, setFilters] = useState({ category: 'SURPRISE', distance: 'CITY', budget: 'MEDIUM' })
+  const [hasSearched, setHasSearched] = useState(false)
 
-  // El presupuesto arranca en el que el usuario guardó en sus gustos
-  useEffect(() => {
-    api
-      .get('/preferences')
-      .then((preferences) => {
-        const saved = preferences.find((p) => p.category === 'BUDGET')
-        if (saved) setFilters((prev) => ({ ...prev, budget: saved.value }))
-      })
-      .catch(() => {
-        // Sin preferencias queda "Intermedio"; no hace falta mostrar error acá
-      })
-  }, [])
+  const coordsRef = useRef(null)
+  // Si hay búsquedas superpuestas (ej: cambios rápidos de filtros) solo se muestra la última
+  const requestIdRef = useRef(0)
 
-  // Cambiar un filtro arranca una búsqueda nueva: se limpian las opciones y los lugares vistos
-  function updateFilter(name, value) {
-    setFilters((prev) => ({ ...prev, [name]: value }))
-    setOptions(null)
-    setSeenIds([])
-    setError(null)
-  }
-
-  async function loadOptions({ fresh }) {
+  async function search(searchFilters, { fresh }) {
+    const requestId = ++requestIdRef.current
     setError(null)
     setLoading(true)
+    setHasSearched(true)
     try {
       // La ubicación se pide una sola vez y se reutiliza
-      const position = coords ?? (await getPosition())
-      setCoords(position)
+      coordsRef.current ??= await getPosition()
+      const { lat, lng } = coordsRef.current
       const exclude = fresh ? [] : seenIds
-      const params = new URLSearchParams({ lat: position.lat, lng: position.lng, ...filters })
+
+      const params = new URLSearchParams({
+        lat,
+        lng,
+        category: searchFilters.category,
+        radiusKm: searchFilters.radiusKm,
+        budget: searchFilters.budget,
+      })
+      if (searchFilters.category !== 'SURPRISE' && searchFilters.tastes.length > 0) {
+        params.set('tastes', searchFilters.tastes.join(','))
+      }
       if (exclude.length > 0) params.set('exclude', exclude.join(','))
 
       const result = await api.get(`/proposals/options?${params}`)
+      if (requestId !== requestIdRef.current) return
       setOptions(result)
       setSeenIds([...exclude, ...result.map((option) => option.placeId)])
       setChosen(null)
     } catch (err) {
+      if (requestId !== requestIdRef.current) return
       setError(err)
     } finally {
-      setLoading(false)
+      if (requestId === requestIdRef.current) setLoading(false)
+    }
+  }
+
+  // Cambiar un filtro arranca una búsqueda nueva; si todavía no buscaron, solo se guarda
+  function applyFilters(changes, { forceSearch = false } = {}) {
+    const next = { ...filters, ...changes }
+    setFilters(next)
+    setSeenIds([])
+    if (forceSearch || hasSearched) {
+      search(next, { fresh: true })
+    } else {
+      setOptions(null)
+      setError(null)
+    }
+  }
+
+  function handleCategory(category) {
+    applyFilters({ category, tastes: [] })
+  }
+
+  function handleBudget(budget) {
+    // Se sacan los gustos afinados que no entran en el nuevo presupuesto
+    const tastes = filters.tastes.filter((key) => fitsBudget(TASTES_BY_KEY[key], budget))
+    applyFilters({ budget, tastes })
+  }
+
+  // Se dispara al soltar la barra (mouse, dedo o teclado), no en cada movimiento
+  function commitRadius() {
+    if (sliderKm !== filters.radiusKm) {
+      applyFilters({ radiusKm: sliderKm }, { forceSearch: true })
     }
   }
 
@@ -112,12 +142,27 @@ export default function Proposal() {
       setChosen(option)
       setOptions(null)
       setSeenIds([])
+      setHasSearched(false)
     } catch (err) {
       setError(err)
     } finally {
       setChoosingId(null)
     }
   }
+
+  const tasteOptions =
+    filters.category === 'SURPRISE'
+      ? []
+      : tastesOf(filters.category).map((taste) => {
+          const available = fitsBudget(taste, filters.budget)
+          return {
+            value: taste.key,
+            label: taste.label,
+            icon: taste.icon,
+            disabled: !available,
+            hint: available ? undefined : BUDGET_HINTS[taste.minBudget],
+          }
+        })
 
   return (
     <section className="space-y-6">
@@ -126,28 +171,47 @@ export default function Proposal() {
         <p className="mt-2 text-cocoa-700">Contanos qué tienen ganas hoy y elegí el plan que más les guste.</p>
       </header>
 
-      <div className="space-y-4">
-        <ChipGroup
-          label="¿Qué tienen ganas?"
-          options={CATEGORY_OPTIONS}
-          value={filters.category}
-          onChange={(value) => updateFilter('category', value)}
-        />
-        <ChipGroup
-          label="Distancia"
-          options={DISTANCE_OPTIONS}
-          value={filters.distance}
-          onChange={(value) => updateFilter('distance', value)}
-        />
-        <ChipGroup
-          label="Presupuesto"
-          options={BUDGET_OPTIONS}
-          value={filters.budget}
-          onChange={(value) => updateFilter('budget', value)}
-        />
-        {filters.category === 'SURPRISE' && (
-          <p className="text-xs text-cocoa-700/70">Con “Sorpréndanos” elegimos según los gustos de los dos.</p>
+      <div className="space-y-5 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-blush-200/70">
+        <ChipGroup label="¿Qué tienen ganas?" options={CATEGORY_OPTIONS} value={filters.category} onChange={handleCategory} />
+
+        {filters.category === 'SURPRISE' ? (
+          <p className="-mt-2 text-xs text-cocoa-700/70">Buscamos según los gustos que tengan en común.</p>
+        ) : (
+          <ChipGroup
+            multiple
+            label="Afinar (opcional)"
+            options={tasteOptions}
+            value={filters.tastes}
+            onChange={(tastes) => applyFilters({ tastes })}
+          />
         )}
+
+        <div>
+          <div className="mb-1.5 flex items-baseline justify-between">
+            <label htmlFor="radius" className="text-xs font-semibold tracking-wide text-cocoa-700/70 uppercase">
+              Distancia
+            </label>
+            <span className="text-sm font-semibold text-coral-600">Hasta {sliderKm} km</span>
+          </div>
+          <input
+            id="radius"
+            type="range"
+            min={MIN_RADIUS_KM}
+            max={MAX_RADIUS_KM}
+            step={1}
+            value={sliderKm}
+            onChange={(e) => setSliderKm(Number(e.target.value))}
+            onPointerUp={commitRadius}
+            onKeyUp={commitRadius}
+            className="w-full accent-coral-500"
+          />
+          <div className="flex justify-between text-[11px] text-cocoa-700/60">
+            <span>{MIN_RADIUS_KM} km</span>
+            <span>{MAX_RADIUS_KM} km</span>
+          </div>
+        </div>
+
+        <ChipGroup label="Presupuesto" options={BUDGET_OPTIONS} value={filters.budget} onChange={handleBudget} />
       </div>
 
       {chosen && (
@@ -165,7 +229,7 @@ export default function Proposal() {
         </div>
       )}
 
-      {options && options.length === 0 && (
+      {options && options.length === 0 && !loading && (
         <Alert type="info">
           {seenIds.length > 0
             ? 'No encontramos más lugares con estos filtros.'
@@ -175,13 +239,13 @@ export default function Proposal() {
       )}
 
       {options && options.length > 0 && (
-        <ul className="space-y-3">
+        <ul className={`space-y-3 transition-opacity ${loading ? 'opacity-50' : ''}`}>
           {options.map((option) => (
             <li key={option.placeId}>
               <OptionCard
                 option={option}
                 choosing={choosingId === option.placeId}
-                disabled={choosingId !== null}
+                disabled={choosingId !== null || loading}
                 onChoose={() => handleChoose(option)}
               />
             </li>
@@ -191,12 +255,17 @@ export default function Proposal() {
 
       {error && <ProposalError error={error} />}
 
-      {options ? (
-        <Button variant="secondary" loading={loading} disabled={choosingId !== null} onClick={() => loadOptions({ fresh: false })}>
+      {options && options.length > 0 ? (
+        <Button
+          variant="secondary"
+          loading={loading}
+          disabled={choosingId !== null}
+          onClick={() => search(filters, { fresh: false })}
+        >
           {loading ? 'Buscando…' : 'Ver otras opciones'}
         </Button>
       ) : (
-        <Button loading={loading} onClick={() => loadOptions({ fresh: true })}>
+        <Button loading={loading} onClick={() => search(filters, { fresh: true })}>
           {loading ? 'Buscando…' : chosen ? 'Buscar otra cita' : 'Mostrame opciones ✨'}
         </Button>
       )}
@@ -205,6 +274,7 @@ export default function Proposal() {
 }
 
 function OptionCard({ option, choosing, disabled, onChoose }) {
+  const taste = TASTES_BY_KEY[option.taste]
   return (
     <article className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-blush-200/70">
       <div className="flex items-start gap-3">
@@ -212,7 +282,7 @@ function OptionCard({ option, choosing, disabled, onChoose }) {
           className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-blush-100 text-xl"
           aria-hidden="true"
         >
-          {CATEGORY_ICONS[option.category]}
+          {taste?.icon ?? CATEGORY_ICONS[option.category]}
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between gap-2">
@@ -224,7 +294,10 @@ function OptionCard({ option, choosing, disabled, onChoose }) {
             )}
           </div>
           <p className="mt-0.5 text-sm text-cocoa-700">{option.placeAddress}</p>
-          <p className="mt-1 text-xs text-cocoa-700/60">{CATEGORY_LABELS[option.category]}</p>
+          <p className="mt-1 text-xs text-cocoa-700/60">
+            {CATEGORY_LABELS[option.category]}
+            {taste && ` · ${taste.label}`}
+          </p>
         </div>
       </div>
       <Button className="mt-3 py-2.5" loading={choosing} disabled={disabled} onClick={onChoose}>
@@ -234,15 +307,14 @@ function OptionCard({ option, choosing, disabled, onChoose }) {
   )
 }
 
-// El 409 cubre varios casos (faltan preferencias, no hay pareja activa, lugar repetido); se distinguen por el mensaje
+// El 409 cubre varios casos (sin gustos cargados, sin pareja activa, lugar repetido); se distinguen por el mensaje
 function ProposalError({ error }) {
-  if (error.status === 409 && /preferencias/i.test(error.message)) {
+  if (error.status === 409 && /gustos/i.test(error.message)) {
     return (
       <Alert>
         <p className="font-semibold">Faltan gustos por cargar</p>
         <p className="mt-1">
-          Los dos tienen que completar sus preferencias antes de pedir una cita. Si ya cargaste las tuyas, pedile a tu
-          pareja que cargue las suyas.
+          Para “Sorpréndanos” al menos uno de los dos tiene que cargar sus gustos. O elegí una categoría.
         </p>
         <Link to="/preferences" className="mt-2 inline-block font-semibold underline">
           Ir a mis gustos

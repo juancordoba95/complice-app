@@ -94,17 +94,37 @@ check_categories() {
     fi
 }
 
-# Verifica que ninguna opción esté más cerca que el mínimo (en metros)
-check_min_distance() {
-    local name="$1" min="$2"
-    local closer
-    closer="$(grep -o '"distanceMeters":[0-9]*' "$BODY_FILE" | cut -d: -f2 | awk -v min="$min" '$1 < min' | head -1)"
-    if [ -z "$closer" ]; then
+# Verifica que todas las opciones tengan uno de los gustos esperados (lista separada por espacios; vacía = OK)
+check_tastes() {
+    local name="$1" expected=" $2 "
+    local taste bad=""
+    for taste in $(grep -o '"taste":"[A-Z_]*"' "$BODY_FILE" | cut -d'"' -f4 | sort -u); do
+        case "$expected" in
+            *" ${taste} "*) ;;
+            *) bad="${bad} ${taste}" ;;
+        esac
+    done
+    if [ -z "$bad" ]; then
         PASSED=$((PASSED + 1))
         printf '%-40s %s\n' "$name" "OK"
     else
         FAILED=$((FAILED + 1))
-        printf '%-40s %s\n' "$name" "FAIL (hay una opción a ${closer} m)"
+        printf '%-40s %s\n' "$name" "FAIL (gustos inesperados:${bad})"
+    fi
+}
+
+# Verifica que haya como mucho 3 opciones y que ninguna esté más lejos que el radio (en km)
+check_count_and_radius() {
+    local name="$1" radius_km="$2"
+    local count farther
+    count="$(grep -o '"placeId"' "$BODY_FILE" | wc -l | tr -d ' ')"
+    farther="$(grep -o '"distanceMeters":[0-9]*' "$BODY_FILE" | cut -d: -f2 | awk -v max="$((radius_km * 1000))" '$1 > max' | head -1)"
+    if [ "$count" -le 3 ] && [ -z "$farther" ]; then
+        PASSED=$((PASSED + 1))
+        printf '%-40s %s\n' "$name" "OK (${count} opciones)"
+    else
+        FAILED=$((FAILED + 1))
+        printf '%-40s %s\n' "$name" "FAIL (${count} opciones, más lejana fuera del radio: ${farther:-no})"
     fi
 }
 
@@ -161,40 +181,53 @@ run_step "GET /users/me B (pareja activa)" 200 GET /users/me "$TOKEN_B" "" '"par
 
 OPTIONS_PATH="/proposals/options?lat=${LAT}&lng=${LNG}"
 
-# Sorpréndanos (default) y el presupuesto por defecto necesitan preferencias; una categoría explícita con budget no
-run_step "Opciones SURPRISE sin preferencias -> 409" 409 GET "$OPTIONS_PATH" "$TOKEN_A" ""
-run_step "Opciones FOOD sin budget ni prefs -> 409" 409 GET "${OPTIONS_PATH}&category=FOOD" "$TOKEN_A" ""
-run_step "Opciones FOOD+budget sin prefs -> 200" 200 GET "${OPTIONS_PATH}&category=FOOD&budget=MEDIUM" "$TOKEN_A" ""
-run_step "Opciones distance inválida -> 400" 400 GET "${OPTIONS_PATH}&category=FOOD&budget=LOW&distance=LUNA" "$TOKEN_A" ""
+# Sorpréndanos (default) necesita gustos cargados; una categoría elegida no
+run_step "Opciones SURPRISE sin gustos -> 409" 409 GET "$OPTIONS_PATH" "$TOKEN_A" ""
+run_step "Opciones FOOD sin gustos -> 200" 200 GET "${OPTIONS_PATH}&category=FOOD" "$TOKEN_A" ""
+run_step "Opciones radiusKm 0 -> 400" 400 GET "${OPTIONS_PATH}&category=FOOD&radiusKm=0" "$TOKEN_A" ""
+run_step "Opciones radiusKm 51 -> 400" 400 GET "${OPTIONS_PATH}&category=FOOD&radiusKm=51" "$TOKEN_A" ""
 run_step "Opciones budget inválido -> 400" 400 GET "${OPTIONS_PATH}&category=FOOD&budget=CARO" "$TOKEN_A" ""
+run_step "Opciones gusto de otra categoría -> 400" 400 GET "${OPTIONS_PATH}&category=FOOD&tastes=PARK" "$TOKEN_A" ""
+run_step "Opciones sushi económico -> 400" 400 GET "${OPTIONS_PATH}&category=FOOD&tastes=SUSHI&budget=LOW" "$TOKEN_A" ""
 
-# FOOD/OUTDOOR/CULTURE llevan un entero; BUDGET lleva LOW, MEDIUM o HIGH
-for user in A B; do
-    if [ "$user" = "A" ]; then
-        token="$TOKEN_A"; food=8; outdoor=3; culture=5; budget=MEDIUM
-    else
-        token="$TOKEN_B"; food=6; outdoor=7; culture=2; budget=LOW
-    fi
-    run_step "Preferencia FOOD ${user}" 200 POST /preferences "$token" "{\"category\":\"FOOD\",\"value\":\"${food}\"}"
-    run_step "Preferencia OUTDOOR ${user}" 200 POST /preferences "$token" "{\"category\":\"OUTDOOR\",\"value\":\"${outdoor}\"}"
-    run_step "Preferencia CULTURE ${user}" 200 POST /preferences "$token" "{\"category\":\"CULTURE\",\"value\":\"${culture}\"}"
-    run_step "Preferencia BUDGET ${user}" 200 POST /preferences "$token" "{\"category\":\"BUDGET\",\"value\":\"${budget}\"}"
-done
+# Gustos: una fila por usuario + categoría; lista vacía = sin gustos en esa categoría
+run_step "Gusto inexistente -> 400" 400 POST /preferences "$TOKEN_A" '{"category":"FOOD","tastes":["CAVIAR"]}'
+run_step "Gusto de otra categoría -> 400" 400 POST /preferences "$TOKEN_A" '{"category":"FOOD","tastes":["PARK"]}'
+run_step "Categoría BUDGET -> 400" 400 POST /preferences "$TOKEN_A" '{"category":"BUDGET","tastes":[]}'
+
+# A y B solo tienen PIZZA en común: Sorpréndanos tiene que devolver pizzerías
+run_step "Gustos FOOD A" 200 POST /preferences "$TOKEN_A" '{"category":"FOOD","tastes":["CAFE","PIZZA","SUSHI"]}' '"PIZZA"'
+run_step "Gustos OUTDOOR A" 200 POST /preferences "$TOKEN_A" '{"category":"OUTDOOR","tastes":["PARK"]}'
+run_step "Gustos CULTURE A" 200 POST /preferences "$TOKEN_A" '{"category":"CULTURE","tastes":["MUSEUM"]}'
+run_step "Gustos FOOD B" 200 POST /preferences "$TOKEN_B" '{"category":"FOOD","tastes":["PIZZA","BAR"]}'
+run_step "Gustos OUTDOOR B" 200 POST /preferences "$TOKEN_B" '{"category":"OUTDOOR","tastes":["VIEWPOINT"]}'
+run_step "Gustos CULTURE B (vacío)" 200 POST /preferences "$TOKEN_B" '{"category":"CULTURE","tastes":[]}'
+run_step "GET /preferences A" 200 GET /preferences "$TOKEN_A" "" '"MUSEUM"'
+# Editar: el upsert reemplaza la lista
+run_step "Editar gustos CULTURE A" 200 POST /preferences "$TOKEN_A" '{"category":"CULTURE","tastes":["CINEMA"]}'
+run_step "GET /preferences A (editado)" 200 GET /preferences "$TOKEN_A" "" '"CINEMA"'
+check_absent "  -> ya no tiene MUSEUM" '"MUSEUM"'
 
 # Un caso por categoría; una lista vacía es válida (depende de lo que haya en Geoapify)
-run_step "Opciones FOOD cerca económico" 200 GET "${OPTIONS_PATH}&category=FOOD&distance=NEAR&budget=LOW" "$TOKEN_A" ""
+run_step "Opciones FOOD café 3 km económico" 200 GET "${OPTIONS_PATH}&category=FOOD&tastes=CAFE&radiusKm=3&budget=LOW" "$TOKEN_A" ""
 check_categories "  -> todas FOOD" FOOD
-run_step "Opciones OUTDOOR ciudad (budget prefs)" 200 GET "${OPTIONS_PATH}&category=OUTDOOR&distance=CITY" "$TOKEN_A" ""
+check_tastes "  -> todas CAFE" "CAFE"
+check_count_and_radius "  -> hasta 3, dentro de 3 km" 3
+run_step "Opciones OUTDOOR 10 km" 200 GET "${OPTIONS_PATH}&category=OUTDOOR&radiusKm=10" "$TOKEN_A" ""
 check_categories "  -> todas OUTDOOR" OUTDOOR
-run_step "Opciones CULTURE escapada sin límite" 200 GET "${OPTIONS_PATH}&category=CULTURE&distance=GETAWAY&budget=HIGH" "$TOKEN_A" ""
+check_count_and_radius "  -> hasta 3, dentro de 10 km" 10
+run_step "Opciones CULTURE 30 km sin límite" 200 GET "${OPTIONS_PATH}&category=CULTURE&radiusKm=30&budget=HIGH" "$TOKEN_A" ""
 check_categories "  -> todas CULTURE" CULTURE
-check_min_distance "  -> todas a 10 km o más" 10000
+check_count_and_radius "  -> hasta 3, dentro de 30 km" 30
+run_step "Opciones SURPRISE (en común: PIZZA)" 200 GET "${OPTIONS_PATH}&category=SURPRISE" "$TOKEN_A" "" '"placeId"'
+check_tastes "  -> todas PIZZA" "PIZZA"
+
 # Mismos filtros salvo la categoría: no puede haber ningún lugar en común (un restaurante no es un parque).
 # Las opciones se eligen al azar, así que "listas distintas" no alcanza: se exige que no se crucen.
-run_step "Opciones FOOD ciudad intermedio" 200 GET "${OPTIONS_PATH}&category=FOOD&distance=CITY&budget=MEDIUM" "$TOKEN_A" ""
+run_step "Opciones FOOD 10 km intermedio" 200 GET "${OPTIONS_PATH}&category=FOOD&radiusKm=10&budget=MEDIUM" "$TOKEN_A" ""
 check_categories "  -> todas FOOD" FOOD
 IDS_FOOD="$(extract_place_ids)"
-run_step "Opciones OUTDOOR ciudad intermedio" 200 GET "${OPTIONS_PATH}&category=OUTDOOR&distance=CITY&budget=MEDIUM" "$TOKEN_A" ""
+run_step "Opciones OUTDOOR 10 km intermedio" 200 GET "${OPTIONS_PATH}&category=OUTDOOR&radiusKm=10&budget=MEDIUM" "$TOKEN_A" ""
 check_categories "  -> todas OUTDOOR" OUTDOOR
 IDS_OUTDOOR="$(extract_place_ids)"
 SHARED="$(comm -12 <(echo "$IDS_FOOD") <(echo "$IDS_OUTDOOR") | grep -c placeId)"
@@ -205,10 +238,6 @@ else
     FAILED=$((FAILED + 1))
     printf '%-40s %s\n' "  -> FOOD y OUTDOOR sin lugares en común" "FAIL (${SHARED} en común o alguna vacía)"
 fi
-
-# Con las preferencias cargadas arriba gana FOOD (8+6 contra 3+7 y 5+2)
-run_step "Opciones SURPRISE" 200 GET "${OPTIONS_PATH}&category=SURPRISE" "$TOKEN_A" ""
-check_categories "  -> matcheo de prefs = FOOD" FOOD
 
 # Opciones: no se guardan; se elige una (la última del array) y recién ahí se persiste
 run_step "GET /proposals/options (A)" 200 GET "$OPTIONS_PATH" "$TOKEN_A" "" '"placeId"'
@@ -232,7 +261,7 @@ run_step "POST /proposals (A elige)" 201 POST /proposals "$TOKEN_A" "$SELECTED_B
 PROPOSAL_ID="$(extract_number id)"
 run_step "POST /proposals repetido -> 409" 409 POST /proposals "$TOKEN_B" "$SELECTED_BODY"
 
-run_step "GET /proposals/options (A, otra vez)" 200 GET "/proposals/options?lat=${LAT}&lng=${LNG}" "$TOKEN_A" ""
+run_step "GET /proposals/options (A, otra vez)" 200 GET "$OPTIONS_PATH" "$TOKEN_A" ""
 check_absent "Opciones sin el lugar ya elegido" "$PLACE_ID"
 
 run_step "GET /proposals/history (B)" 200 GET /proposals/history "$TOKEN_B" "" "$PLACE_ID"
