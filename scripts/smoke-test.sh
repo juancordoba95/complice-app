@@ -29,12 +29,14 @@ run_step() {
     if [ -n "$token" ]; then
         args+=(-H "Authorization: Bearer ${token}")
     fi
-    if [ -n "$data" ]; then
-        args+=(-H "Content-Type: application/json" -d "$data")
-    fi
-
     local status
-    status="$(curl "${args[@]}")"
+    if [ -n "$data" ]; then
+        # El body va por stdin: pasado como argumento, el curl de Git Bash en Windows rompe los acentos (UTF-8)
+        args+=(-H "Content-Type: application/json" --data-binary @-)
+        status="$(printf '%s' "$data" | curl "${args[@]}")"
+    else
+        status="$(curl "${args[@]}")"
+    fi
 
     local result="OK"
     if [ "$status" != "$expected" ]; then
@@ -76,6 +78,39 @@ check_absent() {
         PASSED=$((PASSED + 1))
         printf '%-40s %s\n' "$name" "OK"
     fi
+}
+
+# Verifica que todas las opciones de la última respuesta sean de la categoría esperada (lista vacía = OK)
+check_categories() {
+    local name="$1" expected="$2"
+    local found
+    found="$(grep -o '"category":"[A-Z]*"' "$BODY_FILE" | sort -u | tr '\n' ' ')"
+    if [ -z "$found" ] || [ "$found" = "\"category\":\"${expected}\" " ]; then
+        PASSED=$((PASSED + 1))
+        printf '%-40s %s\n' "$name" "OK ($(grep -o '"placeId"' "$BODY_FILE" | wc -l | tr -d ' ') opciones)"
+    else
+        FAILED=$((FAILED + 1))
+        printf '%-40s %s\n' "$name" "FAIL (categorías: ${found})"
+    fi
+}
+
+# Verifica que ninguna opción esté más cerca que el mínimo (en metros)
+check_min_distance() {
+    local name="$1" min="$2"
+    local closer
+    closer="$(grep -o '"distanceMeters":[0-9]*' "$BODY_FILE" | cut -d: -f2 | awk -v min="$min" '$1 < min' | head -1)"
+    if [ -z "$closer" ]; then
+        PASSED=$((PASSED + 1))
+        printf '%-40s %s\n' "$name" "OK"
+    else
+        FAILED=$((FAILED + 1))
+        printf '%-40s %s\n' "$name" "FAIL (hay una opción a ${closer} m)"
+    fi
+}
+
+# placeIds de la última respuesta, uno por línea y ordenados (para comparar respuestas con comm)
+extract_place_ids() {
+    grep -o '"placeId":"[^"]*"' "$BODY_FILE" | sort
 }
 
 # Registra, loguea y deja el token en la variable cuyo nombre se pasa como tercer parámetro
@@ -124,7 +159,14 @@ run_step "Join B" 200 POST /couples/join "$TOKEN_B" "{\"inviteCode\":\"${INVITE_
 run_step "GET /users/me A (pareja activa)" 200 GET /users/me "$TOKEN_A" "" '"partnerName":"Smoke B"'
 run_step "GET /users/me B (pareja activa)" 200 GET /users/me "$TOKEN_B" "" '"partnerName":"Smoke A"'
 
-run_step "Opciones sin preferencias -> 409" 409 GET "/proposals/options?lat=${LAT}&lng=${LNG}" "$TOKEN_A" ""
+OPTIONS_PATH="/proposals/options?lat=${LAT}&lng=${LNG}"
+
+# Sorpréndanos (default) y el presupuesto por defecto necesitan preferencias; una categoría explícita con budget no
+run_step "Opciones SURPRISE sin preferencias -> 409" 409 GET "$OPTIONS_PATH" "$TOKEN_A" ""
+run_step "Opciones FOOD sin budget ni prefs -> 409" 409 GET "${OPTIONS_PATH}&category=FOOD" "$TOKEN_A" ""
+run_step "Opciones FOOD+budget sin prefs -> 200" 200 GET "${OPTIONS_PATH}&category=FOOD&budget=MEDIUM" "$TOKEN_A" ""
+run_step "Opciones distance inválida -> 400" 400 GET "${OPTIONS_PATH}&category=FOOD&budget=LOW&distance=LUNA" "$TOKEN_A" ""
+run_step "Opciones budget inválido -> 400" 400 GET "${OPTIONS_PATH}&category=FOOD&budget=CARO" "$TOKEN_A" ""
 
 # FOOD/OUTDOOR/CULTURE llevan un entero; BUDGET lleva LOW, MEDIUM o HIGH
 for user in A B; do
@@ -139,8 +181,37 @@ for user in A B; do
     run_step "Preferencia BUDGET ${user}" 200 POST /preferences "$token" "{\"category\":\"BUDGET\",\"value\":\"${budget}\"}"
 done
 
+# Un caso por categoría; una lista vacía es válida (depende de lo que haya en Geoapify)
+run_step "Opciones FOOD cerca económico" 200 GET "${OPTIONS_PATH}&category=FOOD&distance=NEAR&budget=LOW" "$TOKEN_A" ""
+check_categories "  -> todas FOOD" FOOD
+run_step "Opciones OUTDOOR ciudad (budget prefs)" 200 GET "${OPTIONS_PATH}&category=OUTDOOR&distance=CITY" "$TOKEN_A" ""
+check_categories "  -> todas OUTDOOR" OUTDOOR
+run_step "Opciones CULTURE escapada sin límite" 200 GET "${OPTIONS_PATH}&category=CULTURE&distance=GETAWAY&budget=HIGH" "$TOKEN_A" ""
+check_categories "  -> todas CULTURE" CULTURE
+check_min_distance "  -> todas a 10 km o más" 10000
+# Mismos filtros salvo la categoría: no puede haber ningún lugar en común (un restaurante no es un parque).
+# Las opciones se eligen al azar, así que "listas distintas" no alcanza: se exige que no se crucen.
+run_step "Opciones FOOD ciudad intermedio" 200 GET "${OPTIONS_PATH}&category=FOOD&distance=CITY&budget=MEDIUM" "$TOKEN_A" ""
+check_categories "  -> todas FOOD" FOOD
+IDS_FOOD="$(extract_place_ids)"
+run_step "Opciones OUTDOOR ciudad intermedio" 200 GET "${OPTIONS_PATH}&category=OUTDOOR&distance=CITY&budget=MEDIUM" "$TOKEN_A" ""
+check_categories "  -> todas OUTDOOR" OUTDOOR
+IDS_OUTDOOR="$(extract_place_ids)"
+SHARED="$(comm -12 <(echo "$IDS_FOOD") <(echo "$IDS_OUTDOOR") | grep -c placeId)"
+if [ -n "$IDS_FOOD" ] && [ -n "$IDS_OUTDOOR" ] && [ "$SHARED" -eq 0 ]; then
+    PASSED=$((PASSED + 1))
+    printf '%-40s %s\n' "  -> FOOD y OUTDOOR sin lugares en común" "OK"
+else
+    FAILED=$((FAILED + 1))
+    printf '%-40s %s\n' "  -> FOOD y OUTDOOR sin lugares en común" "FAIL (${SHARED} en común o alguna vacía)"
+fi
+
+# Con las preferencias cargadas arriba gana FOOD (8+6 contra 3+7 y 5+2)
+run_step "Opciones SURPRISE" 200 GET "${OPTIONS_PATH}&category=SURPRISE" "$TOKEN_A" ""
+check_categories "  -> matcheo de prefs = FOOD" FOOD
+
 # Opciones: no se guardan; se elige una (la última del array) y recién ahí se persiste
-run_step "GET /proposals/options (A)" 200 GET "/proposals/options?lat=${LAT}&lng=${LNG}" "$TOKEN_A" "" '"placeId"'
+run_step "GET /proposals/options (A)" 200 GET "$OPTIONS_PATH" "$TOKEN_A" "" '"placeId"'
 PLACE_ID="$(extract_field placeId)"
 PLACE_NAME="$(extract_field placeName)"
 PLACE_ADDRESS="$(extract_field placeAddress)"

@@ -1,5 +1,7 @@
 package com.juancordoba.complice_app.controller;
 
+import com.juancordoba.complice_app.dto.DistanceRange;
+import com.juancordoba.complice_app.dto.OptionCategory;
 import com.juancordoba.complice_app.dto.PlaceOption;
 import com.juancordoba.complice_app.dto.SelectProposalRequest;
 import com.juancordoba.complice_app.entity.DateProposal;
@@ -28,13 +30,17 @@ public class DateProposalController {
         this.dateProposalService = dateProposalService;
     }
 
-    // exclude: placeIds ya mostrados, separados por coma, para traer lugares nuevos
+    // Filtros: category (FOOD/OUTDOOR/CULTURE/SURPRISE), distance (NEAR/CITY/GETAWAY), budget (LOW/MEDIUM/HIGH,
+    // opcional: si falta se usa el de las preferencias). exclude: placeIds ya mostrados, separados por coma.
     @GetMapping("/options")
     public ResponseEntity<List<PlaceOption>> getOptions(@AuthenticationPrincipal Long userId,
                                                         @RequestParam double lat,
                                                         @RequestParam double lng,
+                                                        @RequestParam(defaultValue = "SURPRISE") OptionCategory category,
+                                                        @RequestParam(defaultValue = "CITY") DistanceRange distance,
+                                                        @RequestParam(required = false) String budget,
                                                         @RequestParam(required = false) List<String> exclude) {
-        return ResponseEntity.ok(dateProposalService.getOptions(userId, lat, lng, exclude));
+        return ResponseEntity.ok(dateProposalService.getOptions(userId, lat, lng, category, distance, budget, exclude));
     }
 
     @PostMapping

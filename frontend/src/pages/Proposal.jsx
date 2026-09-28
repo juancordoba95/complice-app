@@ -1,9 +1,29 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { api } from '../api/client.js'
 import Alert from '../components/Alert.jsx'
 import Button from '../components/Button.jsx'
+import ChipGroup from '../components/ChipGroup.jsx'
 import { CATEGORY_ICONS, CATEGORY_LABELS, formatDistance } from '../lib/format.js'
+
+const CATEGORY_OPTIONS = [
+  { value: 'FOOD', label: 'Comida', icon: '🍝' },
+  { value: 'OUTDOOR', label: 'Aire libre', icon: '🌳' },
+  { value: 'CULTURE', label: 'Cultura', icon: '🎭' },
+  { value: 'SURPRISE', label: 'Sorpréndanos', icon: '🎲' },
+]
+
+const DISTANCE_OPTIONS = [
+  { value: 'NEAR', label: 'Cerca (2 km)' },
+  { value: 'CITY', label: 'En la ciudad (10 km)' },
+  { value: 'GETAWAY', label: 'Escapada (10–60 km)' },
+]
+
+const BUDGET_OPTIONS = [
+  { value: 'LOW', label: 'Económico' },
+  { value: 'MEDIUM', label: 'Intermedio' },
+  { value: 'HIGH', label: 'Sin límite' },
+]
 
 const GEOLOCATION_ERRORS = {
   1: 'Necesitamos permiso para usar tu ubicación. Habilitalo en el navegador y probá de nuevo.',
@@ -34,6 +54,28 @@ export default function Proposal() {
   const [loading, setLoading] = useState(false)
   const [choosingId, setChoosingId] = useState(null)
   const [error, setError] = useState(null)
+  const [filters, setFilters] = useState({ category: 'SURPRISE', distance: 'CITY', budget: 'MEDIUM' })
+
+  // El presupuesto arranca en el que el usuario guardó en sus gustos
+  useEffect(() => {
+    api
+      .get('/preferences')
+      .then((preferences) => {
+        const saved = preferences.find((p) => p.category === 'BUDGET')
+        if (saved) setFilters((prev) => ({ ...prev, budget: saved.value }))
+      })
+      .catch(() => {
+        // Sin preferencias queda "Intermedio"; no hace falta mostrar error acá
+      })
+  }, [])
+
+  // Cambiar un filtro arranca una búsqueda nueva: se limpian las opciones y los lugares vistos
+  function updateFilter(name, value) {
+    setFilters((prev) => ({ ...prev, [name]: value }))
+    setOptions(null)
+    setSeenIds([])
+    setError(null)
+  }
 
   async function loadOptions({ fresh }) {
     setError(null)
@@ -43,7 +85,7 @@ export default function Proposal() {
       const position = coords ?? (await getPosition())
       setCoords(position)
       const exclude = fresh ? [] : seenIds
-      const params = new URLSearchParams({ lat: position.lat, lng: position.lng })
+      const params = new URLSearchParams({ lat: position.lat, lng: position.lng, ...filters })
       if (exclude.length > 0) params.set('exclude', exclude.join(','))
 
       const result = await api.get(`/proposals/options?${params}`)
@@ -81,10 +123,32 @@ export default function Proposal() {
     <section className="space-y-6">
       <header>
         <h2 className="font-display text-3xl font-bold">¿Salimos?</h2>
-        <p className="mt-2 text-cocoa-700">
-          Te mostramos algunos planes, cerca y no tan cerca, según los gustos de los dos. Elegí el que más les guste.
-        </p>
+        <p className="mt-2 text-cocoa-700">Contanos qué tienen ganas hoy y elegí el plan que más les guste.</p>
       </header>
+
+      <div className="space-y-4">
+        <ChipGroup
+          label="¿Qué tienen ganas?"
+          options={CATEGORY_OPTIONS}
+          value={filters.category}
+          onChange={(value) => updateFilter('category', value)}
+        />
+        <ChipGroup
+          label="Distancia"
+          options={DISTANCE_OPTIONS}
+          value={filters.distance}
+          onChange={(value) => updateFilter('distance', value)}
+        />
+        <ChipGroup
+          label="Presupuesto"
+          options={BUDGET_OPTIONS}
+          value={filters.budget}
+          onChange={(value) => updateFilter('budget', value)}
+        />
+        {filters.category === 'SURPRISE' && (
+          <p className="text-xs text-cocoa-700/70">Con “Sorpréndanos” elegimos según los gustos de los dos.</p>
+        )}
+      </div>
 
       {chosen && (
         <div className="space-y-4 rounded-3xl bg-white p-6 text-center shadow-lg shadow-blush-200/60 ring-1 ring-blush-200/70">
@@ -102,7 +166,12 @@ export default function Proposal() {
       )}
 
       {options && options.length === 0 && (
-        <Alert type="info">No encontramos más lugares cerca. Probá más tarde o desde otra ubicación.</Alert>
+        <Alert type="info">
+          {seenIds.length > 0
+            ? 'No encontramos más lugares con estos filtros.'
+            : 'No encontramos lugares con estos filtros.'}{' '}
+          Probá ampliar la distancia o el presupuesto.
+        </Alert>
       )}
 
       {options && options.length > 0 && (

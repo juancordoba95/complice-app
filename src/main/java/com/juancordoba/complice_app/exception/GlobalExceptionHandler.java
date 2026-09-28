@@ -4,6 +4,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -71,6 +72,13 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ProposalNotFoundException.class)
     public ResponseEntity<String> handleProposalNotFound(ProposalNotFoundException ex) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ex.getMessage());
+    }
+
+    // Query params con un valor que no se puede convertir (ej: distance=LEJISIMOS)
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<String> handleArgumentTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body("Valor inválido para el parámetro " + ex.getName() + ": " + ex.getValue());
     }
 
     @ExceptionHandler(ProposalNotOwnedException.class)
