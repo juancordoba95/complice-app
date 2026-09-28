@@ -38,8 +38,13 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(ex.getMessage());
     }
 
-    @ExceptionHandler(CoupleNotFoundException.class)
-    public ResponseEntity<String> handleCoupleNotFound(CoupleNotFoundException ex) {
-        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ex.getMessage());
+    @ExceptionHandler(NoActiveCoupleException.class)
+    public ResponseEntity<String> handleNoActiveCouple(NoActiveCoupleException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(ex.getMessage());
+    }
+
+    @ExceptionHandler(SelfInviteException.class)
+    public ResponseEntity<String> handleSelfInvite(SelfInviteException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(ex.getMessage());
     }
 }

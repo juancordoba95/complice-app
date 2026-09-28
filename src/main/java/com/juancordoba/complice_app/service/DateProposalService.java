@@ -7,8 +7,6 @@ import com.juancordoba.complice_app.entity.Couple;
 import com.juancordoba.complice_app.entity.DateProposal;
 import com.juancordoba.complice_app.entity.Preference;
 import com.juancordoba.complice_app.entity.PreferenceCategory;
-import com.juancordoba.complice_app.exception.CoupleNotFoundException;
-import com.juancordoba.complice_app.repository.CoupleRepository;
 import com.juancordoba.complice_app.repository.DateProposalRepository;
 import com.juancordoba.complice_app.repository.PreferenceRepository;
 import org.springframework.beans.factory.annotation.Value;
@@ -28,7 +26,7 @@ public class DateProposalService {
     private static final String BUDGET_HIGH = "HIGH";
 
     private final DateProposalRepository dateProposalRepository;
-    private final CoupleRepository coupleRepository;
+    private final CoupleService coupleService;
     private final PreferenceRepository preferenceRepository;
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;
@@ -37,11 +35,11 @@ public class DateProposalService {
     private String apiKey;
 
     public DateProposalService(DateProposalRepository dateProposalRepository,
-                               CoupleRepository coupleRepository,
+                               CoupleService coupleService,
                                PreferenceRepository preferenceRepository,
                                ObjectMapper objectMapper) {
         this.dateProposalRepository = dateProposalRepository;
-        this.coupleRepository = coupleRepository;
+        this.coupleService = coupleService;
         this.preferenceRepository = preferenceRepository;
         this.restTemplate = new RestTemplate();
         this.objectMapper = objectMapper;
@@ -127,9 +125,8 @@ public class DateProposalService {
                 .findFirst();
     }
 
-    public DateProposal generateProposal(Long coupleId, double lat, double lng) {
-        Couple couple = coupleRepository.findById(coupleId)
-                .orElseThrow(() -> new CoupleNotFoundException("La pareja no existe"));
+    public DateProposal generateProposal(Long userId, double lat, double lng) {
+        Couple couple = coupleService.getActiveCouple(userId);
 
         List<Preference> prefs1 = preferenceRepository.findByUserId(couple.getUser1Id());
         List<Preference> prefs2 = couple.getUser2Id() != null
@@ -141,7 +138,7 @@ public class DateProposalService {
         String[] place = searchPlaceholderPlace(category, budget, lat, lng);
 
         DateProposal proposal = new DateProposal();
-        proposal.setCoupleId(coupleId);
+        proposal.setCoupleId(couple.getId());
         proposal.setCategory(category);
         proposal.setPlaceName(place[0]);
         proposal.setPlaceAddress(place[1]);
@@ -150,7 +147,8 @@ public class DateProposalService {
         return dateProposalRepository.save(proposal);
     }
 
-    public List<DateProposal> getHistory(Long coupleId) {
-        return dateProposalRepository.findByCoupleIdOrderByCreatedAtDesc(coupleId);
+    public List<DateProposal> getHistory(Long userId) {
+        Couple couple = coupleService.getActiveCouple(userId);
+        return dateProposalRepository.findByCoupleIdOrderByCreatedAtDesc(couple.getId());
     }
 }
