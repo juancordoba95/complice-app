@@ -3,6 +3,7 @@ package com.juancordoba.complice_app.controller;
 import com.juancordoba.complice_app.dto.CurrentUserResponse;
 import com.juancordoba.complice_app.dto.LoginRequest;
 import com.juancordoba.complice_app.dto.RegisterRequest;
+import com.juancordoba.complice_app.dto.UserResponse;
 import com.juancordoba.complice_app.entity.User;
 import com.juancordoba.complice_app.service.JwtService;
 import com.juancordoba.complice_app.service.UserService;
@@ -30,9 +31,9 @@ public class UserController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<User> register(@RequestBody RegisterRequest request) {
+    public ResponseEntity<UserResponse> register(@RequestBody RegisterRequest request) {
         User user = userService.registerUser(request.getName(), request.getEmail(), request.getPassword());
-        return ResponseEntity.status(HttpStatus.CREATED).body(user);
+        return ResponseEntity.status(HttpStatus.CREATED).body(new UserResponse(user));
     }
 
     @PostMapping("/login")

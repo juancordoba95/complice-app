@@ -7,6 +7,7 @@ import com.juancordoba.complice_app.entity.Couple;
 import com.juancordoba.complice_app.entity.DateProposal;
 import com.juancordoba.complice_app.entity.Preference;
 import com.juancordoba.complice_app.entity.PreferenceCategory;
+import com.juancordoba.complice_app.exception.MissingPreferencesException;
 import com.juancordoba.complice_app.repository.DateProposalRepository;
 import com.juancordoba.complice_app.repository.PreferenceRepository;
 import org.springframework.beans.factory.annotation.Value;
@@ -129,9 +130,12 @@ public class DateProposalService {
         Couple couple = coupleService.getActiveCouple(userId);
 
         List<Preference> prefs1 = preferenceRepository.findByUserId(couple.getUser1Id());
-        List<Preference> prefs2 = couple.getUser2Id() != null
-                ? preferenceRepository.findByUserId(couple.getUser2Id())
-                : List.of();
+        List<Preference> prefs2 = preferenceRepository.findByUserId(couple.getUser2Id());
+
+        // Los dos integrantes tienen que haber cargado gustos antes de pedir una propuesta
+        if (prefs1.isEmpty() || prefs2.isEmpty()) {
+            throw new MissingPreferencesException("Los dos integrantes de la pareja tienen que cargar sus preferencias");
+        }
 
         PreferenceCategory category = determineWinningCategory(prefs1, prefs2);
         String budget = determineBudget(prefs1, prefs2);
