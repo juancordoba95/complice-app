@@ -46,8 +46,10 @@ editar/eliminar propuestas, interpretación de texto libre con IA fuera del asis
 - `DB_PASSWORD`: contraseña de MySQL (usuario root, base complice_db)
 - `JWT_SECRET`: clave para firmar los JWT
 - `GEOAPIFY_API_KEY`: key de Geoapify Places API
-- `GEMINI_API_KEY`: key de la API de Gemini (plan gratuito). Opcional: sin ella el asistente
-  responde un mensaje de respaldo que sugiere la pantalla de pedir cita
+- `GROQ_API_KEY`: key de la API de Groq (plan gratuito), proveedor principal del asistente
+  (`ai.provider=groq`). Opcional
+- `GEMINI_API_KEY`: key de la API de Gemini (plan gratuito), proveedor de respaldo del asistente. Opcional.
+  Sin ninguna de las dos keys el asistente responde un mensaje de respaldo que sugiere la pantalla de pedir cita
 
 ## Cómo trabajar conmigo (Juan Diego)
 - Pedime tareas chicas y aisladas, una por vez — no generes varias entidades o servicios en un solo pedido

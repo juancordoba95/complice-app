@@ -16,6 +16,7 @@ import com.juancordoba.complice_app.exception.PlacesSearchException;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
@@ -33,6 +34,10 @@ public class AssistantService {
     private static final int MAX_MESSAGE_LENGTH = 500;
     private static final int DEFAULT_DISTANCE_KM = 5;
     private static final String DEFAULT_BUDGET = "MEDIUM";
+    // Valor de category con el que la IA indica que no hay que buscar (validateSearch lo descarta como inválido)
+    private static final String NO_SEARCH_CATEGORY = "NONE";
+    // Tiempo máximo para la IA, sumando proveedor principal, respaldo y reintentos
+    private static final Duration AI_MAX_TIME = Duration.ofSeconds(10);
 
     private static final String FALLBACK_REPLY = "Uy, ahora no puedo pensar planes 😅. Mientras tanto, "
             + "podés elegir los filtros vos en la pantalla de pedir cita.";
@@ -57,7 +62,7 @@ public class AssistantService {
         Couple couple = coupleService.getActiveCouple(userId);
 
         String systemPrompt = buildSystemPrompt(couple);
-        Optional<String> aiJson = aiClient.generateJson(systemPrompt, messages, responseSchema());
+        Optional<String> aiJson = aiClient.generateJson(systemPrompt, messages, responseSchema(), AI_MAX_TIME);
         if (aiJson.isEmpty()) {
             return fallback();
         }
@@ -205,11 +210,14 @@ public class AssistantService {
                 - NUNCA nombres ni inventes lugares concretos (restaurantes, parques, museos, direcciones, precios, \
                 horarios). Hablá del tipo de plan; los lugares los muestra la app.
                 - Si el pedido es claro, completá "search" y en "reply" contá brevemente qué vas a buscar.
-                - Si falta información importante, hacé UNA pregunta corta en "reply" y dejá "search" en null.
+                - Respondé siempre en JSON con "reply" y "search".
+                - Cuando NO tengas que buscar, poné "category": "NONE", "tags": [] y los valores por defecto \
+                de distancia y presupuesto.
+                - Si falta información importante, hacé UNA pregunta corta en "reply" y no busques (NONE).
                 - Si piden algo que no es una cita o salida, respondé amablemente que solo ayudás con planes \
-                de citas y dejá "search" en null.
-                - "category" SURPRISE usa los gustos de la pareja; con SURPRISE no hace falta "tags".
-                - Usá solo valores del catálogo. "tags" son opcionales y tienen que ser de la categoría elegida.
+                de citas y no busques (NONE).
+                - "category" SURPRISE usa los gustos de la pareja; con SURPRISE usá "tags": [].
+                - Usá solo valores del catálogo. "tags" pueden ir vacíos y tienen que ser de la categoría elegida.
                 - "distanceKm" entre %d y %d (si no dicen nada, %d). Cerca = 1 a 3, en la ciudad = 5 a 15, \
                 escapada = 20 a 50.
                 - "budget": LOW (económico), MEDIUM (intermedio), HIGH (sin límite). Si no dicen nada, MEDIUM. \
@@ -229,26 +237,29 @@ public class AssistantService {
         return tastes.isEmpty() ? "ninguno" : tastes.stream().map(Taste::name).collect(Collectors.joining(", "));
     }
 
-    // Schema de la respuesta de la IA: { reply, search } con search null o { category, tags, distanceKm, budget }
+    // Schema de la respuesta de la IA en JSON Schema estándar: { reply, search: { category, tags, distanceKm, budget } }.
+    // Todo es required y sin null (lo exige el modo strict de Groq): category NONE = no buscar
     private Map<String, Object> responseSchema() {
-        List<String> categories = Arrays.stream(OptionCategory.values()).map(Enum::name).toList();
+        List<String> categories = new ArrayList<>(Arrays.stream(OptionCategory.values()).map(Enum::name).toList());
+        categories.add(NO_SEARCH_CATEGORY);
         List<String> tastes = Arrays.stream(Taste.values()).map(Enum::name).toList();
 
         Map<String, Object> search = Map.of(
-                "type", "OBJECT",
-                "nullable", true,
+                "type", "object",
                 "properties", Map.of(
-                        "category", Map.of("type", "STRING", "enum", categories),
-                        "tags", Map.of("type", "ARRAY", "items", Map.of("type", "STRING", "enum", tastes)),
-                        "distanceKm", Map.of("type", "INTEGER"),
-                        "budget", Map.of("type", "STRING", "enum", List.of("LOW", "MEDIUM", "HIGH"))),
-                "required", List.of("category", "distanceKm", "budget"));
+                        "category", Map.of("type", "string", "enum", categories),
+                        "tags", Map.of("type", "array", "items", Map.of("type", "string", "enum", tastes)),
+                        "distanceKm", Map.of("type", "integer"),
+                        "budget", Map.of("type", "string", "enum", List.of("LOW", "MEDIUM", "HIGH"))),
+                "required", List.of("category", "tags", "distanceKm", "budget"),
+                "additionalProperties", false);
 
         return Map.of(
-                "type", "OBJECT",
+                "type", "object",
                 "properties", Map.of(
-                        "reply", Map.of("type", "STRING"),
+                        "reply", Map.of("type", "string"),
                         "search", search),
-                "required", List.of("reply", "search"));
+                "required", List.of("reply", "search"),
+                "additionalProperties", false);
     }
 }
