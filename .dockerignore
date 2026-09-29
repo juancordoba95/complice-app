@@ -1,0 +1,17 @@
+# Solo se necesitan pom.xml y src/ para el build
+target/
+frontend/
+.git/
+.gitignore
+.gitattributes
+.idea/
+.vscode/
+*.iml
+.mvn/
+mvnw
+mvnw.cmd
+*.md
+.env*
+*.log
+Dockerfile
+.dockerignore
