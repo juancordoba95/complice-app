@@ -149,6 +149,7 @@ echo "Usuario B: ${EMAIL_B}"
 echo
 
 run_step "Sin token -> GET /users/me" 401 GET /users/me "" ""
+run_step "Health sin token -> 200" 200 GET /actuator/health "" "" '"status":"UP"'
 
 run_step "Register A" 201 POST /users/register "" \
     "{\"name\":\"Smoke A\",\"email\":\"${EMAIL_A}\",\"password\":\"${PASSWORD}\"}"
