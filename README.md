@@ -3,7 +3,7 @@
 > A full-stack web app that suggests **real places** for a date, based on where the couple is, what both partners like, how far they want to go and how much they want to spend.
 
 **Live demo:** https://complice-app.vercel.app
-**Demo account:** `DEMO_EMAIL` / `DEMO_PASSWORD` *(already paired with a partner, so every feature works right away)*
+**Demo account:** `demo@example.com` / `democomplice2027` *(already paired with a partner, so every feature works right away)*
 <!-- TODO (Juan Diego): replace DEMO_EMAIL / DEMO_PASSWORD with the main demo account only, after testing the login in a clean window -->
 
 <!-- TODO (Juan Diego): add 2–3 mobile screenshots or a short GIF here, e.g.
@@ -186,4 +186,4 @@ It targets `http://localhost:8080` by default (set `BASE_URL` to use another ins
 ## Author
 
 **Juan Diego Córdoba**, backend developer (Java / Spring Boot)
-GitHub: [@juancordoba95](https://github.com/juancordoba95) · LinkedIn: <!-- TODO (Juan Diego): add LinkedIn URL -->
+GitHub: [@juancordoba95](https://github.com/juancordoba95) · LinkedIn: https://www.linkedin.com/in/juan-c%C3%B3rdoba-7159a023b/
